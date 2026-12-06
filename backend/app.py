@@ -39,6 +39,12 @@ from atualizacao import GitHubUpdater
 FROZEN_APP = bool(getattr(sys, "frozen", False))
 RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
 ROOT = Path(sys.executable).resolve().parent if FROZEN_APP else Path(__file__).resolve().parents[1]
+if FROZEN_APP and (ROOT / "installed.marker").is_file():
+    desktop = Path.home() / "Desktop"
+    ROOT = desktop if any((desktop / name).is_dir() for name in (
+        "projetos", "Hookcut - Exportacoes", "saidas"
+    )) else Path(os.environ["LOCALAPPDATA"]) / "Hookcut" / "dados"
+    ROOT.mkdir(parents=True, exist_ok=True)
 PROJECTS = ROOT / "projetos"
 LEGACY_OUTPUTS = ROOT / "saidas"
 OUTPUTS = ROOT / "Hookcut - Exportacoes"

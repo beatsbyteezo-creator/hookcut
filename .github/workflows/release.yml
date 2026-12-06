@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Corrige o reinício do Hookcut após atualizar, evitando reutilizar a pasta temporária da versão anterior.
+          Instale Hookcut-Setup.exe uma vez e abra Hookcut (instalado). As próximas atualizações continuam pelo app.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
@@ -60,20 +60,23 @@ jobs:
       - name: Montar pacote de atualizacao
         shell: pwsh
         run: |
-          python -m PyInstaller --noconfirm --clean --onefile --windowed --name Hookcut --icon frontend/hookcut.ico --add-data "frontend;frontend" --add-data "backend/importacao.py;backend" --add-data "version.json;." --collect-all webview --collect-all pythonnet --collect-all uvicorn --collect-all cv2 --collect-all faster_whisper --collect-all ctranslate2 --hidden-import webview.platforms.edgechromium --hidden-import webview.platforms.winforms --hidden-import clr_loader --hidden-import yt_dlp.__main__ backend/app.py
-          Copy-Item 'dist\Hookcut.exe' 'Hookcut.exe'
-          $exeHash = (Get-FileHash 'Hookcut.exe' -Algorithm SHA256).Hash.ToLower()
-          "$exeHash  Hookcut.exe" | Set-Content 'Hookcut.exe.sha256' -Encoding ascii
+          python -m PyInstaller --noconfirm --clean --onedir --windowed --name Hookcut --icon frontend/hookcut.ico --add-data "frontend;frontend" --add-data "backend/importacao.py;backend" --add-data "version.json;." --collect-all webview --collect-all pythonnet --collect-all uvicorn --collect-all cv2 --collect-all faster_whisper --collect-all ctranslate2 --hidden-import webview.platforms.edgechromium --hidden-import webview.platforms.winforms --hidden-import clr_loader --hidden-import yt_dlp.__main__ backend/app.py
+          choco install nsis --yes --no-progress
+          if ($LASTEXITCODE) { throw "Falha ao instalar NSIS" }
+          & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" installer/Hookcut.nsi
+          if ($LASTEXITCODE) { throw "Falha ao compilar o instalador" }
+          $setupHash = (Get-FileHash 'Hookcut-Setup.exe' -Algorithm SHA256).Hash.ToLower()
+          "$setupHash  Hookcut-Setup.exe" | Set-Content 'Hookcut-Setup.exe.sha256' -Encoding ascii
           $stage = Join-Path $env:RUNNER_TEMP 'hookcut-release'
           New-Item -ItemType Directory -Path $stage | Out-Null
           Copy-Item backend,frontend,version.json,requirements.txt,README.md,Hookcut.bat -Destination $stage -Recurse
           Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'Hookcut-Update.zip' -CompressionLevel Optimal
           $hash = (Get-FileHash 'Hookcut-Update.zip' -Algorithm SHA256).Hash.ToLower()
-          "$hash  Hookcut-Update.zip" | Set-Content 'Hookcut-Update.sha256' -Encoding ascii
+          "$hash  Hookcut-Update.zip" | Set-Content 'Hookcut-Update.zip.sha256' -Encoding ascii
 
       - name: Publicar release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          gh release create "v${{ env.RELEASE_VERSION }}" Hookcut.exe Hookcut.exe.sha256 Hookcut-Update.zip Hookcut-Update.sha256 --title "Hookcut v${{ env.RELEASE_VERSION }}" --notes "$env:RELEASE_NOTES"
+          gh release create "v${{ env.RELEASE_VERSION }}" Hookcut-Setup.exe Hookcut-Setup.exe.sha256 Hookcut-Update.zip Hookcut-Update.zip.sha256 --title "Hookcut v${{ env.RELEASE_VERSION }}" --notes "$env:RELEASE_NOTES"

@@ -24,6 +24,8 @@ class GitHubUpdater:
         self.bundle_root = Path(bundle_root).resolve() if bundle_root else self.root
         self.frozen = bool(getattr(sys, "frozen", False))
         self.executable = Path(sys.executable).resolve() if self.frozen else None
+        self.installed = self.frozen and self.executable.with_name("installed.marker").is_file()
+        self.package_name = ("Hookcut-Setup.exe" if self.installed else "Hookcut.exe") if self.frozen else "Hookcut-Update.zip"
         self.owner = owner
         self.repository = repository
         try:
@@ -243,7 +245,7 @@ class GitHubUpdater:
                     return
                 version = str(release.get("tag_name", "")).lstrip("v")
                 assets = {item.get("name"): item for item in release.get("assets", [])}
-                package_name = "Hookcut.exe" if self.frozen else "Hookcut-Update.zip"
+                package_name = self.package_name
                 checksum_name = package_name + ".sha256"
                 bundle = assets.get(package_name)
                 checksum = assets.get(checksum_name)
@@ -268,7 +270,7 @@ class GitHubUpdater:
                 content = entry.findtext("{http://www.w3.org/2005/Atom}content", "")
                 notes = re.sub(r"<[^>]+>", " ", html.unescape(content)).strip()
                 base = f"https://github.com/{self.owner}/{self.repository}/releases/download/v{version}"
-                package_name = "Hookcut.exe" if self.frozen else "Hookcut-Update.zip"
+                package_name = self.package_name
                 self._release = {"version": version, "notes": notes[:5000],
                                  "bundle": f"{base}/{package_name}",
                                  "checksum": f"{base}/{package_name}.sha256", "size": 0,
@@ -321,7 +323,7 @@ class GitHubUpdater:
             if self.frozen:
                 updates = self.root / "hookcut-updates"
                 updates.mkdir(parents=True, exist_ok=True)
-                staged = updates / "Hookcut.new.exe"
+                staged = updates / ("Hookcut-Setup.exe" if self.installed else "Hookcut.new.exe")
                 shutil.copy2(archive, staged)
                 self._staged_executable = staged
                 self._report(status="ready", percent=100, currentVersion=release["version"],
@@ -376,7 +378,7 @@ class GitHubUpdater:
         def quote(value: Path | str) -> str:
             return '"' + str(value).replace('"', '""') + '"'
 
-        script = f'''Set sh = CreateObject("WScript.Shell")
+        wait_for_exit = f'''Set sh = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set svc = GetObject("winmgmts:\\\\.\\root\\cimv2")
 Do
@@ -384,6 +386,20 @@ Do
   If procs.Count = 0 Then Exit Do
   WScript.Sleep 250
 Loop
+'''
+        if self.installed:
+            script = wait_for_exit + f'''setup = {quote(staged)}
+target = {quote(target)}
+result = sh.Run(Chr(34) & setup & Chr(34) & " /S", 0, True)
+If result <> 0 Then
+  MsgBox "O instalador do Hookcut falhou. Codigo: " & result, 16, "Hookcut"
+  WScript.Quit result
+End If
+fso.DeleteFile setup, True
+sh.Run Chr(34) & target & Chr(34), 1, False
+'''
+        else:
+            script = wait_for_exit + f'''
 target = {quote(target)}
 staged = {quote(staged)}
 backup = target & ".old"
