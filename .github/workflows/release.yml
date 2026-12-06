@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Corrige a validação da análise de câmera e timeline e adiciona log e botão para copiar os detalhes dos erros.
+          Atualiza o layout Meu estilo, a marcação da câmera, as legendas amarelas, os títulos e a tela Configurar.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@

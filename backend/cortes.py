@@ -179,6 +179,7 @@ def topic_label(keys, labels, plain):
 def hook_title(topic, opener, details, reasons):
     # Use the actual spoken hook as the headline, avoiding formulaic titles.
     answer=re.sub(r"\s+"," ",opener).strip(" \t\r\n.,;:!?—–-")
+    answer=re.sub(r"^(?:(?:cara|mano|então|tipo|bom|olha)[, ]+)+", "", answer, flags=re.I)
     if not answer:
         answer=re.sub(r"\s+"," ",details).strip(" \t\r\n.,;:!?—–-")
     if not answer:
@@ -187,6 +188,14 @@ def hook_title(topic, opener, details, reasons):
         clause=re.split(r"[,;:—–]",answer,maxsplit=1)[0].strip()
         answer=clause if 18<=len(clause)<=68 else " ".join(answer.split()[:9]).rstrip(".,;:")
     return answer[0].upper()+answer[1:]
+
+def sentence_summary(text):
+    line = re.sub(r"\s+", " ", text).strip()
+    if not line:
+        return ""
+    line = line[0].upper() + line[1:]
+    return line if line.endswith((".", "!", "?", "…")) else line + "."
+
 
 def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), title="", scene_points=(), on_pick=None):
     phrases = sentences(segments)
@@ -314,7 +323,7 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
                 reasons.append("Fecha em fim de frase ou pausa")
             candidates.append({
                 "id":key,"start":begin,"end":end,"duration":length,
-                "title":headline,"summary":shorten(summary[2],146),
+                "title":headline,"summary":sentence_summary(summary[2]),
                 "topic":theme,
                 "score":round(min(89,max(38,50+(score-58)*1.05))),"reasons":reasons[:8], "_rank":score,
                 "_terms":frozenset(theme_keys),

@@ -525,7 +525,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
 #process-discard:hover:not(:disabled){color:#ffb7ac;border-color:#fba19580}
 @media(prefers-reduced-motion:reduce){.process-found-card{animation:none}}
 .timeline-grip{min-width:24px;min-height:30px}.timeline-span.other-cut{background:#c6f43255;height:4px;top:auto;bottom:0}.timeline-words{display:flex;gap:5px;overflow:auto;margin:4px 28px}.timeline-words button{white-space:nowrap;padding:3px 6px;min-height:24px}
-#camera-drawing{display:block;width:min(72vw,850px);max-height:68vh;object-fit:contain;touch-action:none;cursor:crosshair}#camera-picker{background:#15221d;color:#eefbd8;border:1px solid #c6f43266;border-radius:16px}#camera-picker::backdrop{background:#07100dcc;backdrop-filter:blur(8px)}
+#camera-drawing{display:block;width:min(72vw,850px);height:auto;max-width:100%;touch-action:none;cursor:crosshair}#camera-picker{background:#15221d;color:#eefbd8;border:1px solid #c6f43266;border-radius:16px}#camera-picker::backdrop{background:#07100dcc;backdrop-filter:blur(8px)}
 .cut-info .cut-description{display:block;overflow:visible;-webkit-line-clamp:unset}.cut-reasons-line{color:#d7ff8b}.cut-selection-bar #configure-selected-cuts{min-width:0}.layout-choice .layout-glyph{min-height:45px}
 [data-tab][data-configured=true]::after{content:"";display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:#c6f432}
 #workspace[data-screen=results] .cut-selection-bar{position:sticky;bottom:0;z-index:5;background:#101a18ef}
@@ -534,6 +534,8 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
 #workspace.multi-config[data-screen=editor] .cut-cover{width:84px}
 #workspace.multi-config[data-screen=editor] .cut-info h3{font-size:.8rem;line-height:1.25}
 .inspector .settings-tab,#workspace.multi-config[data-screen=editor] .inspector .settings-tab{grid-template-columns:repeat(5,minmax(0,1fr))}
+.settings-tab [data-tab][aria-pressed=true]{background:#c6f43217;color:#ddff96;border-color:#c6f43254}.cut-interval{white-space:nowrap}.timeline-grip{min-width:30px;min-height:36px}.zoom-toggle{display:flex;gap:6px;align-items:center}.zoom-help{color:var(--muted);cursor:help}.cut-cover .cut-overlay{min-width:0}
+.live-caption.my-style .caption-word{color:#F3FF0F;text-transform:lowercase}.live-caption.my-style .caption-word.active{font-size:110%}#mark-camera{min-height:36px;justify-self:start}
 </style>
 </head>
 <body>
@@ -722,7 +724,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
   </div>
   <aside class="panel inspector">
     <nav class="settings-tab" aria-label="Painéis do editor">
-      <span class="tab-indicator" aria-hidden="true"></span><button data-tab="corte" aria-pressed="true">Corte</button><button data-tab="layout" aria-pressed="false">Layout</button><button data-tab="fundo" aria-pressed="false">Fundo</button><button data-tab="legenda" aria-pressed="false">Legenda</button>
+      <span class="tab-indicator" aria-hidden="true" hidden></span><button data-tab="corte" aria-pressed="true">Corte</button><button data-tab="layout" aria-pressed="false">Layout</button><button data-tab="fundo" aria-pressed="false">Fundo</button><button data-tab="legenda" aria-pressed="false">Legenda</button>
       <button data-tab="audio" aria-pressed="false">Música e áudio</button><button data-tab="exportacao" aria-pressed="false" hidden>Exportar</button>
     </nav>
     <div id="selected-config-list" hidden aria-label="Cortes selecionados para configurar"></div>
@@ -778,7 +780,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
         <button id="test-background" class="ghost" type="button" hidden>Testar vídeo de fundo · 5 s</button>
         <p id="test-background-status" class="help" role="status" hidden></p>
       </div>
-      <div class="effect-settings"><label class="check-label"><input id="auto-zoom" type="checkbox" disabled>Zoom em picos de intensidade</label><span tabindex="0" title="Aproxima a imagem momentaneamente nos picos de energia do áudio." aria-label="Ajuda sobre zoom">ⓘ</span><label>Intensidade (%)<input id="zoom-intensity" type="range" min="1" max="30" value="13"></label></div>
+      <div class="effect-settings"><div class="zoom-toggle"><label class="check-label"><input id="auto-zoom" type="checkbox" disabled>Zoom em picos de intensidade</label><span class="zoom-help" tabindex="0" title="Aproxima a imagem por um instante nos picos de energia do áudio." aria-label="Aproxima a imagem por um instante nos picos de energia do áudio.">ⓘ</span></div><label id="zoom-intensity-field" hidden>Intensidade <output id="zoom-intensity-value">13%</output><input id="zoom-intensity" type="range" min="1" max="30" value="13"></label></div>
     </div>
     <div data-tab-panel="fundo" id="background-config-panel" hidden>
       <label>Fonte do fundo<select id="background-mode"><option value="automatico">Automático · biblioteca por assunto</option><option value="biblioteca">Biblioteca</option><option value="upload">Enviar vídeo</option><option value="link">Adicionar por link</option></select></label>
@@ -1211,7 +1213,7 @@ function cut() {
 function outputOptions() {
   return {video:current.id, format:el('format').value, editing:editOptions(),
     layout: activeLayout, seam_ratio:numeric('seam-ratio'), seam_softness:numeric('seam-soft'), gameplay: ['gameplay','custom','auto'].includes(activeLayout) ? gameplaySource?.id ?? null : null,
-    facecam:activeLayout==='custom'?loadCamera()??null:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null,
+    facecam:cameraLayout(activeLayout)?cameraRegionForLayout()??null:null,
     broll:plannedBroll(selectedClip), background_audio:el('background-audio').checked, background_volume:numeric('background-volume'),
     caption:captionOptions(),preset:el('export-preset').value || null,brand:brandForClip(selectedClip),export_options:exportOptions()};
 }
@@ -1508,7 +1510,7 @@ function openPanel(name) {
   document.querySelectorAll('[data-tab-panel]').forEach(panel => {
     panel.hidden = panel.dataset.tabPanel !== name;
   });
-  document.querySelector('.tab-indicator').hidden=name==='exportacao';
+  document.querySelector('.tab-indicator').hidden=true;
   const tabIndex = [...document.querySelectorAll('[data-tab]:not([hidden])')].findIndex(button=>button.dataset.tab===name);
   document.querySelector('.settings-tab').style.setProperty('--tab-index', String(Math.max(0,tabIndex)));
   if (name === 'exportacao') updateExportRange();
@@ -1627,8 +1629,9 @@ function clipCard(clip) {
   const cover=element('div','cut-cover');
   const image=document.createElement('img');image.alt='';image.loading=clip===selectedClip?'eager':'lazy';
   const query=new URLSearchParams({time:clip.start,end:clip.end,portrait:true,layout:activeLayout});
-  const camera=activeLayout==='custom'?loadCamera():activeLayout==='auto'&&(manualFacecam||faceTrack?.facecam);
+  const camera=cameraLayout(activeLayout)&&cameraRegionForLayout();
   if(camera) query.set('facecam',camera.join(','));
+  else if(cameraLayout(activeLayout))query.set('layout','blur');
   if(gameplaySource) query.set('gameplay',gameplaySource.id);
   query.set('seam_ratio',numeric('seam-ratio'));query.set('seam_softness',numeric('seam-soft'));
   if(clip===selectedClip&&faceTrack)query.set('tracking',String(layoutRevision));
@@ -1636,7 +1639,7 @@ function clipCard(clip) {
   const overlay=element('div','cut-overlay');
   const mark=action('',()=>toggleCutSelection(clip));mark.className='cut-select-mark icon-button';mark.innerHTML=selectedCutIds.has(clip.id)?iconSource.check:'';
   mark.setAttribute('aria-label',selectedCutIds.has(clip.id)?'Desmarcar corte':'Selecionar corte');mark.setAttribute('aria-pressed',String(selectedCutIds.has(clip.id)));
-  const interval=element('span','cut-interval',formatTime(clip.start)+' ~ '+formatTime(clip.end));
+  const interval=element('span','cut-interval',formatTime(clip.start)+' – '+formatTime(clip.end));
   const score=element('span','cut-grade',(Number(clip.score||0)/10).toFixed(1));
   score.dataset.level=clip.score>=78?'high':clip.score>=60?'medium':'low';
   score.title='Nota viral '+clip.score+'/100. '+(clip.reasons||[]).join(' · ');score.setAttribute('aria-label',score.title);score.tabIndex=0;
@@ -1844,6 +1847,7 @@ function updateTimelineControls() {
   el('silence-values').hidden = !el('remove-silence').checked;
   el('filler-values').hidden = !el('remove-fillers').checked;
   el('denoise-values').hidden = !el('denoise-audio').checked;
+  updateZoomIntensity();
   el('filler-help').hidden = !!transcript?.segments.length;
 }
 function setTimelineWindow() {
@@ -2171,12 +2175,13 @@ function layoutStatus(message, error = false) {
 }
 function refreshLayoutSamples(){
   if(!current || !selectedClip)return;
-  const time=(selectedClip.start+selectedClip.end)/2;
+  const time=selectedClip.start;
   for(const button of document.querySelectorAll('.layout-choice[data-layout]')){
     const layout=button.dataset.layout;
-    const query=new URLSearchParams({time,portrait:true,layout,
+    const query=new URLSearchParams({time,end:selectedClip.end,portrait:true,layout,
       seam_ratio:numeric('seam-ratio'),seam_softness:numeric('seam-soft')});
-    const region=layout==='custom'?loadCamera():layout==='auto'&&(manualFacecam||faceTrack?.facecam);
+    const region=cameraLayout(layout)&&cameraRegionForLayout();
+    if(cameraLayout(layout)&&!region)query.set('layout','blur');
     if(region)query.set('facecam',region.join(','));
     if(gameplaySource)query.set('gameplay',gameplaySource.id);
     let image=button.querySelector('img');
@@ -2214,7 +2219,7 @@ function clearGameplay() {
 function resetLayout() {
   layoutRevision++;
   clearTimeout(layoutTimer);
-  activeLayout = 'auto';
+  activeLayout = 'custom';
   el('seam-soft').value=120;
   updateSeam();
   faceTrack = undefined;
@@ -2222,33 +2227,36 @@ function resetLayout() {
   el('facecam-status').hidden=true;
   el('facecam-outline').hidden=true;
   clearGameplay();
-  framingCanvas.hidden = el('tracking-progress').hidden = true;
-  el('frame').classList.remove('composed');
-  layoutStatus('Vídeo recortado pelo centro.');
+  framingCanvas.hidden = false;
+  el('tracking-progress').hidden = true;
+  el('frame').classList.add('composed');
+  layoutStatus('Meu estilo: câmera em cima e gameplay embaixo.');
   updateLayoutControls();
 }
+const cameraLayout=layout=>layout==='auto'||layout==='custom';
+function cameraRegionForLayout(){return manualFacecam||faceTrack?.facecam||loadCamera();}
 function scheduleTracking() {
   const revision = ++layoutRevision;
   clearTimeout(layoutTimer);
   el('tracking-progress').hidden = true;
   faceTrack = undefined;
-  el('facecam-status').hidden=activeLayout!=='auto';
+  el('facecam-status').hidden=!cameraLayout(activeLayout);
   el('facecam-outline').hidden=true;
   if (!current || !['follow','split','auto','custom'].includes(activeLayout)) return;
-  if(activeLayout==='auto' && manualFacecam){
+  if(cameraLayout(activeLayout) && manualFacecam){
     el('facecam-status').hidden=false;
     el('facecam-status').dataset.found='true';
     el('facecam-status').textContent='Usando câmera marcada.';
     drawLayout();
     return;
   }
-  if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
+  if(cameraLayout(activeLayout)){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
   const start = el('start').valueAsNumber;
   const end = el('end').valueAsNumber;
   if (!(start >= 0 && end > start && end <= current.duration)) return;
   if (end-start > 300) {
     layoutStatus('Marque um trecho de até 5 minutos para analisar os rostos.');
-    if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada neste trecho longo · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();}
+    if(cameraLayout(activeLayout)){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada neste trecho longo · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();}
     return;
   }
   el('tracking-progress').hidden = false;
@@ -2265,13 +2273,13 @@ function scheduleTracking() {
           faceTrack = state.result;
           el('tracking-progress').hidden = true;
           const percentage = Math.round(faceTrack.coverage * 100);
-          if (activeLayout === 'auto') {
+          if (cameraLayout(activeLayout)) {
             manualFacecam=manualFacecam||(faceTrack.facecam?[...faceTrack.facecam]:undefined);
             const found=!!manualFacecam;
             el('facecam-status').hidden=false;
             el('facecam-status').dataset.found=String(found);
-            el('facecam-status').textContent=found?'Cam detectada · arraste o retângulo na prévia para ajustar.':'Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';
-            const description=found?'Auto streamer: webcam acima e jogo abaixo.':'Sem webcam estável nos cantos.';
+            el('facecam-status').textContent=found?'Câmera detectada. Use Marcar câmera para ajustar.':'Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';
+            const description=found?'Câmera em cima e gameplay embaixo.':'Sem webcam estável nos cantos.';
             const shortSide = Math.min(current.width, current.height);
             const soft = found ? shortSide * manualFacecam[2] < 960 : shortSide < 1440;
             layoutStatus(description + (soft ? ' A fonte pode ficar suave ao ampliar.' : ''));
@@ -2282,6 +2290,7 @@ function scheduleTracking() {
             layoutStatus('Um rosto encontrado. A outra metade usa um recorte fixo.');
           } else layoutStatus('Rostos detectados em ' + percentage + '% das imagens analisadas.');
           drawLayout();
+          refreshLayoutSamples();
           renderClips();
           return;
         }
@@ -2291,7 +2300,7 @@ function scheduleTracking() {
       }
     } catch (error) {
       if (revision === layoutRevision) {
-        if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();drawLayout();}
+        if(cameraLayout(activeLayout)){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();drawLayout();}
         layoutStatus(error.message, true);
         showErrorCopy('layout',error);
         el('tracking-progress').hidden = true;
@@ -2300,23 +2309,16 @@ function scheduleTracking() {
   },220);
 }
 function chooseLayout(layout) {
-  const changedSeam = (activeLayout === 'custom') !== (layout === 'custom');
   activeLayout = layout;
-  if(layout==='auto'){manualFacecam=loadCamera();el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
-  if (changedSeam) {
-    if (['custom','auto'].includes(layout) && selectedClip) rankBrollForClip(selectedClip);
-    if (layout === 'custom' && captionStyle && !captionStyle.seam) {
-      captionStyle = {...captionStyle, seam:true, font:'Montserrat', bold:true, outline:8, outline_color:'#000000', highlight:'#fff044'};
-    }
-    currentCue = undefined;
-    applyCaptionStyle();
-    refreshCaptionCues();
-  }
+  if(cameraLayout(layout) && selectedClip) rankBrollForClip(selectedClip);
+  currentCue = undefined;
+  applyCaptionStyle();
+  refreshCaptionCues();
   updateQualityControls();
   scheduleProjectSave();
   framingCanvas.hidden = layout === 'center';
   el('frame').classList.toggle('composed', layout !== 'center');
-  if (!['gameplay','custom'].includes(layout)) gameplayVideo.pause();
+  if (!['gameplay','custom','auto'].includes(layout)) gameplayVideo.pause();
   updateLayoutControls();
   scheduleTracking();
   if (layout === 'center') layoutStatus('Vídeo recortado pelo centro.');
@@ -2386,6 +2388,17 @@ function previewCover(ctx, media, x, y, w, h, cx=.5, cy=.5, anchor=.5) {
   const sx = Math.max(0,Math.min(media.videoWidth-sw,media.videoWidth*cx-sw/2));
   const sy = Math.max(0,Math.min(media.videoHeight-sh,media.videoHeight*cy-sh*anchor));
   ctx.drawImage(media,sx,sy,sw,sh,x,y,w,h);
+}
+function drawGameplayWithoutCamera(ctx,camera,y,width,height){
+  const [cx,cy,cw,ch]=camera;
+  const regions=[[0,0,cx,1],[cx+cw,0,1-cx-cw,1],[0,0,1,cy],[0,cy+ch,1,1-cy-ch]];
+  const [x,top,w,h]=regions.reduce((best,region)=>region[2]*region[3]>best[2]*best[3]?region:best);
+  const sw=w*video.videoWidth,sh=h*video.videoHeight;
+  if(sw<2||sh<2){previewContain(ctx,video,width,height);return;}
+  const scale=Math.max(width/sw,height/sh);
+  const cropWidth=width/scale,cropHeight=height/scale;
+  ctx.drawImage(video,x*video.videoWidth+(sw-cropWidth)/2,top*video.videoHeight+(sh-cropHeight)/2,
+    cropWidth,cropHeight,0,y,width,height);
 }
 function previewContain(ctx, media, width, height) {
   const scale = Math.min(width/media.videoWidth,height/media.videoHeight);
@@ -2480,9 +2493,8 @@ function drawLayout() {
   const at = facePositions(video.currentTime);
   ctx.fillStyle = '#101a17';
   ctx.fillRect(0,0,w,h);
-  const detectedFacecam=activeLayout==='custom'?loadCamera():manualFacecam||faceTrack?.facecam;
-  const layout=activeLayout==='auto'?(detectedFacecam?'streamer':'blur'):
-    activeLayout==='custom'&&detectedFacecam?'streamer':activeLayout;
+  const detectedFacecam=cameraRegionForLayout();
+  const layout=cameraLayout(activeLayout)?(detectedFacecam?'streamer':'blur'):activeLayout;
   const outline=el('facecam-outline');
   outline.hidden=!(activeLayout==='auto'&&detectedFacecam);
   if (layout === 'custom') {
@@ -2528,12 +2540,12 @@ function drawLayout() {
     if(sw/Math.max(1,sh)>targetRatio)cropW=sh*targetRatio;else cropH=sw/targetRatio;
     layer.drawImage(video,sx+(sw-cropW)/2,sy+(sh-cropH)/2,cropW,cropH,0,0,w,upper);
     if(upper>lower){layer.globalCompositeOperation='destination-in';prepareSeamMask(w,lower,upper);layer.drawImage(seamMaskLayer,0,0);layer.globalCompositeOperation='source-over';}
-    const gameCenter=x>.5?.25:.75;
+
     if (!drawBroll(ctx,lower,w,h-lower)) {
       if (gameplaySource && gameplayVideo.readyState>=2) {
         synchronizeGameplay();
         previewCover(ctx,gameplayVideo,0,lower,w,h-lower);
-      } else previewCover(ctx,video,0,lower,w,h-lower,gameCenter,.5,.5);
+      } else drawGameplayWithoutCamera(ctx,detectedFacecam,lower,w,h-lower);
     }
     ctx.drawImage(seamLayer,0,0);
   } else if (layout === 'follow') {
@@ -2593,10 +2605,12 @@ function paintCamera(){
 el('mark-camera').onclick=()=>{
   if(video.readyState<2){toast('Aguarde o vídeo carregar.');return;}
   video.pause();
-  cameraDrawing.width=Math.min(850,video.videoWidth);
+  cameraDrawing.width=Math.floor(Math.min(850,video.videoWidth,innerHeight*.62*video.videoWidth/video.videoHeight));
+  cameraDrawing.style.width=Math.min(cameraDrawing.width,innerWidth*.75)+'px';
   cameraDrawing.height=Math.round(cameraDrawing.width*video.videoHeight/video.videoWidth);
   cameraRegion=loadCamera();
   el('save-camera').disabled=!cameraRegion;
+  cameraPicker.returnValue='';
   cameraPicker.showModal();
   paintCamera();
 };
@@ -2608,18 +2622,21 @@ cameraDrawing.onpointermove=event=>{
   if(!cameraOrigin)return;
   const [x,y]=cameraPoint(event),[a,b]=cameraOrigin;
   cameraRegion=[Math.min(x,a),Math.min(y,b),Math.abs(x-a),Math.abs(y-b)];
-  el('save-camera').disabled=cameraRegion[2]<.02||cameraRegion[3]<.02;
+  el('save-camera').disabled=cameraRegion[2]<.02||cameraRegion[3]<.02||cameraRegion[2]*cameraRegion[3]>.85;
   paintCamera();
 };
 cameraDrawing.onpointerup=cameraDrawing.onpointercancel=()=>{cameraOrigin=undefined;};
 cameraPicker.onclose=()=>{
   if(cameraPicker.returnValue!=='save'||!cameraRegion)return;
   cameraPicker.returnValue='';
-  try { for(const key of cameraKeys())localStorage.setItem(key,JSON.stringify(cameraRegion)); }
+  try {
+    for(const key of cameraKeys())localStorage.setItem(key,JSON.stringify(cameraRegion));
+    toast(current.channel?'Câmera salva para este vídeo e canal.':'Câmera salva para este vídeo.');
+  }
   catch { toast('Não consegui salvar a posição para os próximos vídeos.',true); }
-  chooseLayout(activeLayout==='custom'?'custom':'auto');
   manualFacecam=[...cameraRegion];
-  drawLayout();refreshCaptionCues();renderClips();scheduleProjectSave();
+  chooseLayout('custom');
+  refreshLayoutSamples();
 };
 el('undo-silence').onclick=()=>{
   el('remove-silence').checked=false;
@@ -2631,6 +2648,14 @@ el('save-whisper-terms').onclick=async()=>{
     toast('Vocabulário salvo para as próximas transcrições.');
   } catch(error){toast(error.message,true);}
 };
+function updateZoomIntensity(){
+  const enabled=el('auto-zoom').checked;
+  el('zoom-intensity-field').hidden=!enabled;
+  el('zoom-intensity').disabled=!enabled||!!busy;
+  el('zoom-intensity-value').value=el('zoom-intensity').value+'%';
+}
+el('auto-zoom').addEventListener('change',updateZoomIntensity);
+el('zoom-intensity').oninput=updateZoomIntensity;
 el('zoom-intensity').onchange=()=>el('auto-zoom').dispatchEvent(new Event('change'));
 for(const panel of document.querySelectorAll('[data-tab-panel]')){
   panel.addEventListener('change',()=>{
@@ -2672,19 +2697,22 @@ function updateCaptionControls() {
   for (const id of Object.values(captionFieldMap)) el(id).disabled = !captionStyle || !!busy;
   for (const button of el('caption-gallery').querySelectorAll('button')) button.disabled = !!busy;
 }
+const myStyleCaption={my_style:true,font:'Montserrat',color:'#F3FF0F',highlight:'#F3FF0F',
+  keyword_color:'#F3FF0F',bold:true,uppercase:false,outline:8,outline_color:'#000000',shadow:3};
 function captionOptions() {
-  const seamCaption=activeLayout==='custom'||(activeLayout==='auto'&&!!(manualFacecam||faceTrack?.facecam));
+  const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
   return transcript?.segments.length && captionStyle ? {
-    ...captionStyle, seam:seamCaption, position:seamCaption ? numeric('seam-ratio') : captionStyle.position, transcript: transcript.id, burn: el('burn-captions').checked, emoji: el('caption-emoji').checked
+    ...captionStyle, ...(activeLayout==='custom'?myStyleCaption:{}), seam:seamCaption, position:seamCaption ? numeric('seam-ratio') : captionStyle.position, transcript: transcript.id, burn: el('burn-captions').checked, emoji: activeLayout!=='custom'&&el('caption-emoji').checked
   } : null;
 }
 function applyCaptionStyle() {
   if (!captionStyle) return;
-  const seamCaption=activeLayout==='custom'||(activeLayout==='auto'&&!!(manualFacecam||faceTrack?.facecam));
+  const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
   const viewWidth = el('frame').clientWidth || 280;
   const scale = viewWidth / (el('format').value === '16:9' ? 1920 : 1080);
   const style = captionPreview.style;
-  const values = seamCaption ? {...captionStyle, position:numeric('seam-ratio')} : captionStyle;
+  const values={...captionStyle,...(activeLayout==='custom'?myStyleCaption:{}),...(seamCaption?{position:numeric('seam-ratio')}:{})};
+  captionPreview.classList.toggle('my-style',activeLayout==='custom');
   captionPreview.classList.toggle('seam-caption', seamCaption);
   style.setProperty('--caption-font',values.font);
   style.setProperty('--caption-size',(values.size * scale) + 'px');
@@ -2771,8 +2799,8 @@ async function refreshCaptionCues() {
   const key = transcript?.id;
   if (!key) return;
   try {
-    const seamCaption=activeLayout==='custom'||(activeLayout==='auto'&&!!(manualFacecam||faceTrack?.facecam));
-    const data = await api('legendas/' + key + (seamCaption ? '?seam=true' : ''));
+    const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
+    const data = await api('legendas/' + key + (seamCaption||activeLayout==='custom' ? '?seam=true' : ''));
     if (revision !== captionRevision || transcript?.id !== key) return;
     captionCues = data.cues;
     currentCue = undefined;
@@ -2793,7 +2821,7 @@ function cueAt(time) {
 function renderCaption(fallback = '') {
   const time = video.currentTime;
   const cue = cueAt(time);
-  const emojis = el('caption-emoji').checked;
+  const emojis = activeLayout!=='custom'&&el('caption-emoji').checked;
   if (!cue) {
     if (currentCue || el('caption-text').textContent !== fallback) el('caption-text').textContent = fallback;
     currentCue = undefined;
@@ -3173,7 +3201,7 @@ el('open-batch').onclick=async ()=>{
 function projectState() {
   return {start:el('start').value, end:el('end').value, format:el('format').value,
     platform:current?.platform || null, source_url:current?.source_url || null,
-    transcript:transcript?.id ?? null, language:el('language').value, layout:activeLayout, facecam:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null, seamRatio:numeric('seam-ratio'), seamSoftness:numeric('seam-soft'),
+    transcript:transcript?.id ?? null, language:el('language').value, layout:activeLayout, facecam:cameraLayout(activeLayout)?cameraRegionForLayout()??null:null, seamRatio:numeric('seam-ratio'), seamSoftness:numeric('seam-soft'),
     gameplay:gameplaySource?.id ?? null, background_audio:el('background-audio').checked,background_volume:numeric('background-volume'), clips, selected:selectedClip?.id ?? null, selected_cut_ids:[...selectedCutIds], queue,
     batch_folder:lastBatchFolder ?? null, queue_states:batchSelection ? [] : queueStates,
     export_quality:exportOptions(), preset:el('export-preset').value, assets:Object.fromEntries(Object.entries(brandAssets).map(([key,value])=>[key,value.id])),
@@ -4075,7 +4103,7 @@ async function runPipeline(source,previousScreen) {
     renderClips();
     busy=undefined;
     if (clips.length) chooseClip(clips[0],null);
-    if (clips.length && automationOn('faces')) chooseLayout(studioSettings.focus_mode || 'auto');
+    if (clips.length && automationOn('faces')) chooseLayout(studioSettings.focus_mode==='follow'||studioSettings.focus_mode==='split' ? studioSettings.focus_mode : 'custom');
     clipStatus(clips.length?'':(result.notice || 'Nenhum trecho completo nessas durações.'));
     if (result.notice && clips.length) toast(result.notice);
     scheduleProjectSave();

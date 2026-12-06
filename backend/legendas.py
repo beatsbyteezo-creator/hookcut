@@ -251,6 +251,11 @@ def ass_text(cues, style, width, height):
             text = []
             for number, word in enumerate(words):
                 content = word["text"].upper() if style["uppercase"] else word["text"]
+                if style.get("my_style"):
+                    content = content.lower()
+                    scale = 110 if number == index else 100
+                    text.append(f"{{\\fscx{scale}\\fscy{scale}}}" + safe_ass(content))
+                    continue
                 ink=accent if number==index else keyword if word.get("keyword") else color
                 text.append(f"{{\\1c&H{ink}&}}" + safe_ass(content))
             if style["emoji"] and item["emoji"]:

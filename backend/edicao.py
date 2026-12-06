@@ -539,6 +539,13 @@ def cover(width, height, x=".5", y=".5", anchor=".5"):
             f":y='clip(ih*({y})-oh*{anchor},0,ih-oh)',setsar=1")
 
 
+def gameplay_without_camera(camera):
+    x, y, width, height = camera
+    regions = [(0, 0, x, 1), (x+width, 0, 1-x-width, 1),
+               (0, 0, 1, y), (0, y+height, 1, 1-y-height)]
+    return max(regions, key=lambda region: region[2] * region[3])
+
+
 def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, gameplay_input, facecam=None, seam=None, duration=None):
     width,height = size
     rate = round(max(1.,min(240.,fps)),6)
@@ -607,7 +614,13 @@ def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, ga
                            f"[{gameplay_input}:v]trim=duration={clip_duration:.6f},setpts=PTS-STARTPTS,fps={rate},")
             game_x = ".5"
         else:
-            graph.append(f"[{label}]split=2[camera][game]")
+            gx, gy, gw, gh = gameplay_without_camera(facecam)
+            graph.append(f"[{label}]split=2[camera][gamefull]")
+            graph.append(
+                f"[gamefull]crop=w='max(2,trunc(iw*{gw}/2)*2)':h='max(2,trunc(ih*{gh}/2)*2)':"
+                f"x='ceil(iw*{gx}/2)*2':y='ceil(ih*{gy}/2)*2'[game]"
+            )
+            game_x = ".5"
         graph.extend([
             f"{camera_source}crop=w='iw*{cam_width}':h='ih*{cam_height}':"
             f"x='clip(iw*{x},0,iw-ow)':y='clip(ih*{y},0,ih-oh)',{cover(width,top_end)}"
