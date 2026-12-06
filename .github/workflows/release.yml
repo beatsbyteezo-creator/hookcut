@@ -44,9 +44,8 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Exportações por NVENC agora tentam CPU automaticamente se a placa falhar.
-          Se o FFmpeg ainda falhar, a mensagem mostra o diagnóstico em vez de ocultar o erro.
-          O Hookcut segue verificando atualizações ao abrir e a cada 10 minutos.
+          A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
+          A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
           }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Versao invalida: $version" }

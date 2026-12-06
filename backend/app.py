@@ -1105,7 +1105,7 @@ def whisper_worker(path, language, device):
     def send(**message):
         print(json.dumps(message, ensure_ascii=True), flush=True)
 
-    if device == "cuda" and not ctranslate2.get_cuda_device_count():
+    if device == "cuda" and not whisper_cuda_available(ctranslate2):
         return 3
     send(phase="model", device=device)
     try:
@@ -1174,6 +1174,19 @@ def whisper_worker(path, language, device):
     send(result={"language": info.language, "device": device, "segments": phrases})
     return 0
 
+def whisper_cuda_available(ctranslate2_module=None):
+    try:
+        if ctranslate2_module is None:
+            import ctranslate2 as ctranslate2_module
+        if not ctranslate2_module.get_cuda_device_count():
+            return False
+        if os.name == "nt":
+            ctypes.WinDLL("cublas64_12.dll")
+            ctypes.WinDLL("cudnn64_9.dll")
+        return True
+    except (OSError, RuntimeError, AttributeError):
+        return False
+
 def run_whisper(job, path, language, device):
     job.update(phase="model", progress=0, device=device)
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS_WARNING":"1","HF_HUB_DISABLE_XET":"1","TQDM_DISABLE":"0"}
@@ -1230,7 +1243,13 @@ def transcribe(job, path, language):
         cached = database.execute("SELECT payload FROM transcripts WHERE id = ?", (key,)).fetchone()
         if cached:
             return json.loads(cached[0])
-    result = run_whisper(job, path, language, "cuda")
+    result = None
+    if whisper_cuda_available():
+        try:
+            result = run_whisper(job, path, language, "cuda")
+        except Exception:
+            if job["cancel"].is_set():
+                raise
     if result is None:
         result = run_whisper(job, path, language, "cpu")
     result["id"] = key
