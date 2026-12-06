@@ -2,7 +2,13 @@
 
 Hookcut é um editor desktop para preparar cortes verticais a partir de vídeos locais ou links compatíveis com yt-dlp. No Windows, a interface usa pywebview e Microsoft Edge WebView2.
 
-## Iniciar no Windows 11
+## Executável para Windows 11
+
+Baixe `Hookcut.exe` na página de Releases e salve ao lado de `Hookcut.bat` na pasta `Recorte Studio`. O executável contém o runtime Python e abre sem terminal. Deixá-lo nessa pasta mantém os projetos, configurações e exportações já existentes. O FFmpeg continua sendo necessário para baixar, editar e exportar vídeos.
+
+O executável verifica releases novas e pode substituir a si mesmo depois de validar o SHA-256.
+
+## Iniciar pela versão Python
 
 1. Instale Python 3.12 e FFmpeg.
 2. Execute `Hookcut.bat`. Na primeira execução ele prepara o ambiente Python; depois inicia a janela sem deixar um terminal aberto.

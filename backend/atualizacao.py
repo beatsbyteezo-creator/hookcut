@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
+import sys
 import tempfile
 import threading
 import re
@@ -16,12 +17,15 @@ from zipfile import ZipFile
 
 
 class GitHubUpdater:
-    def __init__(self, root: Path, owner: str, repository: str):
+    def __init__(self, root: Path, owner: str, repository: str, bundle_root: Path | None = None):
         self.root = Path(root).resolve()
+        self.bundle_root = Path(bundle_root).resolve() if bundle_root else self.root
+        self.frozen = bool(getattr(sys, "frozen", False))
+        self.executable = Path(sys.executable).resolve() if self.frozen else None
         self.owner = owner
         self.repository = repository
         try:
-            self.version = str(json.loads((self.root / "version.json").read_text("utf-8"))["version"])
+            self.version = str(json.loads((self.bundle_root / "version.json").read_text("utf-8"))["version"])
         except (OSError, ValueError, KeyError, TypeError):
             self.version = "0.1.0"
         self._lock = threading.Lock()
@@ -67,13 +71,15 @@ class GitHubUpdater:
                     return
                 version = str(release.get("tag_name", "")).lstrip("v")
                 assets = {item.get("name"): item for item in release.get("assets", [])}
-                bundle = assets.get("Hookcut-Update.zip")
-                checksum = assets.get("Hookcut-Update.sha256")
+                package_name = "Hookcut.exe" if self.frozen else "Hookcut-Update.zip"
+                checksum_name = package_name + ".sha256"
+                bundle = assets.get(package_name)
+                checksum = assets.get(checksum_name)
                 if not version or not bundle or not checksum:
                     raise ValueError("A release ainda não contém o pacote completo do Hookcut.")
                 self._release = {"version": version, "notes": str(release.get("body") or "")[:5000],
                                  "bundle": bundle["browser_download_url"], "checksum": checksum["browser_download_url"],
-                                 "size": int(bundle.get("size") or 0)}
+                                 "size": int(bundle.get("size") or 0), "filename": package_name}
             except Exception:
                 # O feed Atom não consome a cota pequena da API REST do GitHub.
                 feed_url = f"https://github.com/{self.owner}/{self.repository}/releases.atom"
@@ -90,9 +96,11 @@ class GitHubUpdater:
                 content = entry.findtext("{http://www.w3.org/2005/Atom}content", "")
                 notes = re.sub(r"<[^>]+>", " ", html.unescape(content)).strip()
                 base = f"https://github.com/{self.owner}/{self.repository}/releases/download/v{version}"
+                package_name = "Hookcut.exe" if self.frozen else "Hookcut-Update.zip"
                 self._release = {"version": version, "notes": notes[:5000],
-                                 "bundle": f"{base}/Hookcut-Update.zip",
-                                 "checksum": f"{base}/Hookcut-Update.sha256", "size": 0}
+                                 "bundle": f"{base}/{package_name}",
+                                 "checksum": f"{base}/{package_name}.sha256", "size": 0,
+                                 "filename": package_name}
             if self._version(version) <= self._version(self.version):
                 self._report(status="current", version=None, percent=0)
             else:
@@ -118,7 +126,7 @@ class GitHubUpdater:
                 raise RuntimeError("Não há uma atualização nova disponível.")
             self._report(status="downloading", percent=0, message="Baixando a atualização…")
             temp = Path(tempfile.mkdtemp(prefix="hookcut-update-"))
-            archive = temp / "Hookcut-Update.zip"
+            archive = temp / release.get("filename", "Hookcut-Update.zip")
             digest = hashlib.sha256()
             request = Request(release["bundle"], headers={"User-Agent": "Hookcut-Updater"})
             with urlopen(request, timeout=30) as response, archive.open("wb") as output:
@@ -136,6 +144,15 @@ class GitHubUpdater:
             if len(expected) != 64 or digest.hexdigest() != expected:
                 raise RuntimeError("A verificação de integridade da atualização falhou.")
             self._report(status="installing", percent=100, message="Verificando e aplicando os arquivos…")
+            if self.frozen:
+                updates = self.root / "hookcut-updates"
+                updates.mkdir(parents=True, exist_ok=True)
+                staged = updates / "Hookcut.new.exe"
+                shutil.copy2(archive, staged)
+                self._staged_executable = staged
+                self._report(status="ready", percent=100, currentVersion=release["version"],
+                             message="O executável foi atualizado com segurança. Reinicie o Hookcut.")
+                return
             stage = temp / "stage"
             stage.mkdir()
             with ZipFile(archive) as bundle:
@@ -173,3 +190,43 @@ class GitHubUpdater:
                          message="Atualização aplicada. O Hookcut vai reiniciar.")
         except Exception as error:
             self._report(status="error", message="A atualização não foi aplicada. Tente novamente.", detail=str(error)[:500])
+
+    def prepare_executable_replacement(self, process_id: int) -> Path:
+        if not self.frozen or not self.executable:
+            raise RuntimeError("Este Hookcut não está em modo executável.")
+        staged = getattr(self, "_staged_executable", None)
+        if not staged or not staged.is_file():
+            raise RuntimeError("O executável atualizado não foi encontrado.")
+        target = self.executable
+
+        def quote(value: Path | str) -> str:
+            return '"' + str(value).replace('"', '""') + '"'
+
+        script = f'''Set sh = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+Set svc = GetObject("winmgmts:\\\\.\\root\\cimv2")
+Do
+  Set procs = svc.ExecQuery("SELECT * FROM Win32_Process WHERE ProcessId = {int(process_id)}")
+  If procs.Count = 0 Then Exit Do
+  WScript.Sleep 250
+Loop
+target = {quote(target)}
+staged = {quote(staged)}
+backup = target & ".old"
+On Error Resume Next
+If fso.FileExists(backup) Then fso.DeleteFile backup, True
+fso.MoveFile target, backup
+If Err.Number <> 0 Then WScript.Quit 2
+Err.Clear
+fso.MoveFile staged, target
+If Err.Number <> 0 Then
+  Err.Clear
+  fso.MoveFile backup, target
+  WScript.Quit 3
+End If
+fso.DeleteFile backup, True
+sh.Run Chr(34) & target & Chr(34), 0, False
+'''
+        helper = Path(tempfile.gettempdir()) / f"Hookcut-ApplyUpdate-{process_id}.vbs"
+        helper.write_text(script, encoding="utf-16")
+        return helper

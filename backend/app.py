@@ -36,15 +36,19 @@ from midias import music_features, rank_visual
 from edicao import MAX_TRACK_SECONDS, arrange_layout, cover, edit_plan, filter_graph, follow_faces, scan_audio, waveform
 from atualizacao import GitHubUpdater
 
-ROOT = Path(__file__).resolve().parents[1]
+FROZEN_APP = bool(getattr(sys, "frozen", False))
+RESOURCE_ROOT = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[1]))
+ROOT = Path(sys.executable).resolve().parent if FROZEN_APP else Path(__file__).resolve().parents[1]
 PROJECTS = ROOT / "projetos"
 LEGACY_OUTPUTS = ROOT / "saidas"
 OUTPUTS = ROOT / "Hookcut - Exportacoes"
 for directory in (PROJECTS, OUTPUTS):
     directory.mkdir(exist_ok=True)
+if FROZEN_APP:
+    shutil.copytree(RESOURCE_ROOT / "frontend" / "fonts", ROOT / "frontend" / "fonts", dirs_exist_ok=True)
 
 studio = StudioStore(PROJECTS / "estudio.sqlite3")
-app_updater = GitHubUpdater(ROOT, "beatsbyteezo-creator", "hookcut")
+app_updater = GitHubUpdater(ROOT, "beatsbyteezo-creator", "hookcut", bundle_root=RESOURCE_ROOT)
 
 TOOL_DIR = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "WinGet" / "Links"
 
@@ -86,7 +90,7 @@ async def protect_local_app(request: Request, call_next):
 
 @app.get("/")
 def home():
-    return FileResponse(ROOT / "frontend" / "index.html")
+    return FileResponse(RESOURCE_ROOT / "frontend" / "index.html")
 
 @app.get("/api/session")
 def session():
@@ -480,6 +484,8 @@ def download_broll_link(request: BrollLinkRequest):
                      request.model_copy(update={"quality":"best"}),request.topic.strip())
 
 def update_downloader_job(job):
+    if FROZEN_APP:
+        raise RuntimeError("O yt-dlp é atualizado junto com a próxima versão do Hookcut.")
     with subprocess.Popen([sys.executable,"-m","pip","install","--upgrade","yt-dlp[default]"],
                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                           creationflags=subprocess.CREATE_NO_WINDOW) as process:
@@ -495,6 +501,8 @@ def update_downloader_job(job):
 
 @app.post("/api/downloader/atualizar")
 def start_downloader_update():
+    if FROZEN_APP:
+        raise HTTPException(409,"Atualize o Hookcut pelo aviso de nova versão; o downloader acompanha o executável.")
     if any(item["kind"] in {"download","downloader-update"} and item["state"]=="running" for item in jobs.values()):
         raise HTTPException(409,"Aguarde o download ou a atualização em andamento.")
     return begin_job("downloader-update",update_downloader_job)
@@ -531,7 +539,7 @@ def terminate_job_process(job):
 def isolated_download(job,address,options,times=None):
     if job["cancel"].is_set():
         raise RuntimeError("Download cancelado.")
-    command=[sys.executable,str(ROOT/"backend"/"importacao.py")]
+    command=[sys.executable,"--yt-dlp-worker"] if FROZEN_APP else [sys.executable,str(RESOURCE_ROOT/"backend"/"importacao.py")]
     with subprocess.Popen(command,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                           encoding="utf-8",creationflags=subprocess.CREATE_NO_WINDOW) as process:
         job.update(process=process,download_worker=True)
@@ -1156,7 +1164,8 @@ def whisper_worker(path, language, device):
 def run_whisper(job, path, language, device):
     job.update(phase="model", progress=0, device=device)
     env = {**os.environ, "PYTHONUTF8": "1", "HF_HUB_DISABLE_SYMLINKS_WARNING":"1","HF_HUB_DISABLE_XET":"1","TQDM_DISABLE":"0"}
-    args = [sys.executable, str(Path(__file__).resolve()), "--transcrever", str(path), language, device]
+    args = ([sys.executable, "--transcrever", str(path), language, device] if FROZEN_APP else
+            [sys.executable, str(Path(__file__).resolve()), "--transcrever", str(path), language, device])
     with tempfile.TemporaryFile() as diagnostics:
         with subprocess.Popen(
             args, stdout=subprocess.PIPE, stderr=diagnostics, text=True, encoding="utf-8",
@@ -1319,12 +1328,12 @@ def start_suggestions(request: SuggestionsRequest):
 
 @app.get("/hookcut-icon.png")
 def header_icon():
-    return FileResponse(ROOT/"frontend"/"hookcut-icon.png",media_type="image/png")
+    return FileResponse(RESOURCE_ROOT/"frontend"/"hookcut-icon.png",media_type="image/png")
 
 
 @app.get("/icone.ico")
 def app_icon():
-    return FileResponse(ROOT/"frontend"/"hookcut.ico",media_type="image/x-icon")
+    return FileResponse(RESOURCE_ROOT/"frontend"/"hookcut.ico",media_type="image/x-icon")
 
 @app.get("/api/miniatura/{token}")
 def thumbnail(token: str, time: float, portrait: bool=False, end: float | None=None,
@@ -1591,6 +1600,8 @@ def visual_search(request: VisualRequest):
         raise HTTPException(422,"A busca visual ficou indisponível. A busca por assunto continua funcionando.") from error
 
 def install_visual(job):
+    if FROZEN_APP:
+        raise RuntimeError("A instalação adicional do motor visual está disponível na versão Python do Hookcut.")
     with subprocess.Popen([sys.executable,"-m","pip","install","torch","transformers","Pillow"],
                           stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
                           creationflags=subprocess.CREATE_NO_WINDOW) as process:
@@ -1608,6 +1619,8 @@ def install_visual(job):
 
 @app.post("/api/broll/instalar-visual")
 def start_install_visual():
+    if FROZEN_APP:
+        raise HTTPException(409,"A instalação adicional do motor visual está disponível na versão Python do Hookcut.")
     return begin_job("install-visual",install_visual)
 
 @app.get("/api/musica/{token}")
@@ -1940,7 +1953,9 @@ def cached_chat(job,address):
     folder.mkdir(parents=True,exist_ok=True)
     chat=folder/"chat.live_chat.json"
     if not chat.is_file() and not job["cancel"].is_set():
-        command=[sys.executable,"-m","yt_dlp","--skip-download","--no-playlist","--write-subs",
+        command=([sys.executable,"--yt-dlp-cli","--skip-download","--no-playlist","--write-subs"] if FROZEN_APP else
+                 [sys.executable,"-m","yt_dlp","--skip-download","--no-playlist","--write-subs"])
+        command += [
                  "--sub-langs","live_chat","--socket-timeout","8","--retries","0",
                  "--extractor-retries","0","--js-runtimes","node","-o",str(folder/"chat.%(ext)s"),address]
         with subprocess.Popen(command,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
@@ -2062,7 +2077,7 @@ def montserrat_font(weight: str):
     filenames = {"regular":"Montserrat-Regular.ttf","bold":"Montserrat-Bold.ttf"}
     if weight not in filenames:
         raise HTTPException(404,"Fonte indisponível.")
-    return FileResponse(ROOT / "frontend" / "fonts" / filenames[weight], media_type="font/ttf",
+    return FileResponse(RESOURCE_ROOT / "frontend" / "fonts" / filenames[weight], media_type="font/ttf",
                         headers={"Cache-Control":"private, max-age=86400"})
 
 def clipboard_text():
@@ -2203,12 +2218,21 @@ def main():
             executable=Path(sys.executable)
             if os.name=="nt":
                 flags=subprocess.DETACHED_PROCESS|subprocess.CREATE_NEW_PROCESS_GROUP
-                windowless=executable.with_name("pythonw.exe")
-                if windowless.is_file():
-                    executable=windowless
-            subprocess.Popen([str(executable),str(Path(__file__).resolve())],cwd=ROOT,
-                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
-                             creationflags=flags,close_fds=True)
+                if FROZEN_APP:
+                    helper=app_updater.prepare_executable_replacement(os.getpid())
+                    subprocess.Popen(["wscript.exe",str(helper)],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,
+                                     stderr=subprocess.DEVNULL,creationflags=subprocess.CREATE_NO_WINDOW,close_fds=True)
+                else:
+                    windowless=executable.with_name("pythonw.exe")
+                    if windowless.is_file():
+                        executable=windowless
+                    subprocess.Popen([str(executable),str(Path(__file__).resolve())],cwd=ROOT,
+                                     stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                     creationflags=flags,close_fds=True)
+            else:
+                subprocess.Popen([str(executable),str(Path(__file__).resolve())],cwd=ROOT,
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,
+                                 creationflags=flags,close_fds=True)
             threading.Timer(.4,webview.windows[0].destroy).start()
             return {"started":True}
     if sys.platform == "win32":
@@ -2217,7 +2241,7 @@ def main():
                           min_size=(420, 560), background_color="#13201d", js_api=Desktop())
     app_updater.check_async()
     try:
-        icon=ROOT/"frontend"/"hookcut.ico"
+        icon=RESOURCE_ROOT/"frontend"/"hookcut.ico"
         webview.start(gui="edgechromium",icon=str(icon) if icon.is_file() else None)
     finally:
         for job in tuple(jobs.values()):
@@ -2230,4 +2254,14 @@ def main():
 if __name__ == "__main__":
     if len(sys.argv) == 5 and sys.argv[1] == "--transcrever":
         sys.exit(whisper_worker(*sys.argv[2:]))
+    if sys.argv[1:2] == ["--yt-dlp-worker"]:
+        import runpy
+        runpy.run_path(str(RESOURCE_ROOT / "backend" / "importacao.py"), run_name="__main__")
+        raise SystemExit
+    if sys.argv[1:2] == ["--yt-dlp-cli"]:
+        import runpy
+        import yt_dlp
+        sys.argv = ["yt_dlp", *sys.argv[2:]]
+        runpy.run_module("yt_dlp", run_name="__main__")
+        raise SystemExit
     main()
