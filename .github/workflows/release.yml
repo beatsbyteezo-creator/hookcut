@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Corrige erro nos layouts, melhora o processamento com a janela em segundo plano e adiciona o botão Salvar projeto.
+          Corrige a validação da análise de câmera e timeline e adiciona log e botão para copiar os detalhes dos erros.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@

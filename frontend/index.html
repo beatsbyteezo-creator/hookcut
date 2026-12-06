@@ -747,7 +747,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <button class="layout-choice" data-layout="gameplay" aria-pressed="false" disabled><span class="layout-glyph gameplay" aria-hidden="true"><i></i><i></i></span>Vídeo + gameplay</button>
           <button class="layout-choice" data-layout="blur" aria-pressed="false" disabled><span class="layout-glyph blur" aria-hidden="true"><i></i></span>Fundo desfocado</button>
         </div>
-        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><button id="mark-camera" type="button" class="ghost">Marcar câmera</button><dialog id="camera-picker"><p>Desenhe um retângulo sobre a câmera.</p><canvas id="camera-drawing"></canvas><form method="dialog"><button>Cancelar</button><button id="save-camera" value="save" disabled>Salvar câmera</button></form></dialog><p id="facecam-status" class="facecam-status" role="status" hidden></p>
+        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><button id="mark-camera" type="button" class="ghost">Marcar câmera</button><dialog id="camera-picker"><p>Desenhe um retângulo sobre a câmera.</p><canvas id="camera-drawing"></canvas><form method="dialog"><button>Cancelar</button><button id="save-camera" value="save" disabled>Salvar câmera</button></form></dialog><button id="copy-layout-error" type="button" class="ghost" hidden>Copiar detalhes do erro</button><p id="facecam-status" class="facecam-status" role="status" hidden></p>
         <progress id="tracking-progress" max="1" hidden aria-label="Análise de rostos"></progress>
         <details id="broll-editor"><summary>B-roll do corte</summary>
           <label class="check-label"><input type="checkbox" id="broll-on" checked>Trocar de plano automaticamente (a cada 5–8 s)</label>
@@ -909,8 +909,8 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
   </div>
   <div class="timeline-scale" aria-hidden="true"><span id="timeline-left">00:00</span><span id="timeline-middle">00:00</span><span id="timeline-right">00:00</span></div>
   <div id="timeline-words" class="timeline-words" aria-label="Palavras na timeline"></div><div class="timeline-bottom">
-    <p id="timeline-status" class="help" role="status">Importe um vídeo para ver a onda.</p>
-    <p id="timeline-edits" class="help" role="status"></p><button id="undo-silence" class="ghost" hidden>Desfazer remoção de silêncio</button>
+    <p id="timeline-status" class="help" role="status">Importe um vídeo para ver a onda.</p><button id="copy-waveform-error" type="button" class="ghost" hidden>Copiar detalhes do erro</button>
+    <p id="timeline-edits" class="help" role="status"></p><button id="copy-editing-error" type="button" class="ghost" hidden>Copiar detalhes do erro</button><button id="undo-silence" class="ghost" hidden>Desfazer remoção de silêncio</button>
   </div>
   
 </section>
@@ -1050,8 +1050,25 @@ async function api(path, body, signal) {
       ? 'O Hookcut encontrou um erro interno nesta operação. Tente novamente.'
       : 'O Hookcut recebeu uma resposta inesperada.');
   }
-  if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Confira os dados informados.');
+  if (!response.ok) throw operationError(data, 'Confira os dados informados.');
   return data;
+}
+function operationError(data, fallback) {
+  const error = new Error(typeof data.detail === 'string' ? data.detail : fallback);
+  error.details = typeof data.error_details === 'string' ? data.error_details : '';
+  return error;
+}
+function showErrorCopy(kind, error) {
+  const button = el('copy-' + kind + '-error');
+  button.hidden = !error?.details;
+  button.onclick = error?.details ? async () => {
+    try {
+      await navigator.clipboard.writeText(error.details);
+      toast('Detalhes do erro copiados.');
+    } catch {
+      window.prompt('Copie os detalhes do erro:', error.details);
+    }
+  } : null;
 }
 async function waitForJob(id, label) {
   while (true) {
@@ -1924,6 +1941,7 @@ function resetTimeline(data) {
   timelineZoom = false;
   el('timeline-focus').setAttribute('aria-pressed','false');
   el('timeline-focus').textContent = 'Aproximar seleção';
+  showErrorCopy('waveform');
   el('timeline-status').textContent = 'Lendo o áudio…';
   el('timeline-edits').textContent = '';
   updateTimelineControls();
@@ -1943,11 +1961,16 @@ function resetTimeline(data) {
           paintTimeline();
           return;
         }
-        if (state.state !== 'running') throw new Error(state.detail || 'Não foi possível ler o áudio.');
+        if (state.state !== 'running') throw operationError(state,'Não foi possível ler o áudio.');
         el('timeline-status').textContent = 'Lendo o áudio… ' + Math.floor(state.progress * 100) + '%';
         await sleep(450);
       }
-    } catch (error) { if (current === data) el('timeline-status').textContent = error.message; }
+    } catch (error) {
+      if (current === data) {
+        el('timeline-status').textContent = error.message;
+        showErrorCopy('waveform',error);
+      }
+    }
   })();
 }
 function refreshEditingSoon() {
@@ -1960,6 +1983,7 @@ function refreshEditingSoon() {
   el('layout-canvas').classList.remove('punch');
   paintTimeline();
   const options = editOptions();
+  showErrorCopy('editing');
   el('undo-silence').hidden=true;
   if (!options.silence && !options.fillers && !options.zoom && !options.normalize && !options.denoise) {
     el('timeline-edits').textContent = '';
@@ -1998,10 +2022,15 @@ function refreshEditingSoon() {
           updateExportRange();
           return;
         }
-        if (state.state !== 'running') throw new Error(state.detail || 'A análise foi interrompida.');
+        if (state.state !== 'running') throw operationError(state,'A análise foi interrompida.');
         await sleep(300);
       }
-    } catch (error) { if (revision === editionRevision) el('timeline-edits').textContent = error.message; }
+    } catch (error) {
+      if (revision === editionRevision) {
+        el('timeline-edits').textContent = error.message;
+        showErrorCopy('editing',error);
+      }
+    }
   },180);
 }
 for (const id of [...effectChecks, ...effectFields]) {
@@ -2135,6 +2164,7 @@ el('preview-hd').onclick = () => {
 const centerPoints = [.5,.42,.28,.42,.72,.42];
 
 function layoutStatus(message, error = false) {
+  showErrorCopy('layout');
   el('layout-note').textContent = message;
   el('layout-note').classList.toggle('error', error);
   el('layout-note').classList.toggle('auto-layout-note', activeLayout === 'auto');
@@ -2255,7 +2285,7 @@ function scheduleTracking() {
           renderClips();
           return;
         }
-        if (state.state !== 'running') throw new Error(state.detail || 'A análise foi interrompida.');
+        if (state.state !== 'running') throw operationError(state,'A análise foi interrompida.');
         el('tracking-progress').value = state.progress;
         await sleep(250);
       }
@@ -2263,6 +2293,7 @@ function scheduleTracking() {
       if (revision === layoutRevision) {
         if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();drawLayout();}
         layoutStatus(error.message, true);
+        showErrorCopy('layout',error);
         el('tracking-progress').hidden = true;
       }
     }

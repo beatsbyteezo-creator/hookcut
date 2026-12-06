@@ -3,6 +3,8 @@ import ctypes
 from ctypes import wintypes
 import hashlib
 import json
+import logging
+from logging.handlers import RotatingFileHandler
 import math
 import os
 import re
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import traceback
 from contextlib import closing
 from fractions import Fraction
 from functools import lru_cache
@@ -67,6 +70,34 @@ def executable(name):
         return str(fallback)
     raise RuntimeError(f"{name} não encontrado. Rode instalar.bat.")
 
+LOG_PATH = ROOT / "hookcut.log"
+error_logger = logging.getLogger("hookcut.errors")
+error_logger.setLevel(logging.ERROR)
+error_logger.propagate = False
+if not error_logger.handlers:
+    handler = RotatingFileHandler(LOG_PATH, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8", delay=True)
+    handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+    error_logger.addHandler(handler)
+
+OPERATIONS = {
+    "rastrear": "Detecção de rosto e câmera",
+    "plano-edicao": "Análise de ajustes da timeline",
+    "onda": "Geração da onda de áudio",
+    "tracking": "Detecção de rosto e câmera",
+    "editing": "Análise de ajustes da timeline",
+    "waveform": "Geração da onda de áudio",
+}
+
+def report_error(operation, error):
+    label = OPERATIONS.get(operation, operation)
+    reference = uuid4().hex[:10]
+    trace = "".join(traceback.format_exception(error))
+    details = f"{label} | Referência {reference}\n{trace}"
+    error_logger.error("%s", details)
+    return {"detail": f"{label}: não foi possível concluir. Código {reference}.",
+            "error_details": details}
+
+
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 jobs = {}
 videos = {}
@@ -89,7 +120,11 @@ async def protect_local_app(request: Request, call_next):
         return JSONResponse({"detail": "Endereço local inválido."}, status_code=403)
     if request.method == "POST" and request.headers.get("x-recorte", "") != SESSION_KEY:
         return JSONResponse({"detail": "Sessão inválida. Reabra o app."}, status_code=403)
-    response = await call_next(request)
+    try:
+        response = await call_next(request)
+    except Exception as error:
+        operation = request.url.path.removeprefix("/api/").split("/")[0]
+        response = JSONResponse(report_error(operation, error), status_code=500)
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' blob: data:; media-src 'self' blob:; object-src 'none'; frame-ancestors 'none'"
     return response
@@ -197,8 +232,14 @@ def begin_job(kind, operation, *args):
             job["result"] = operation(job, *args)
             job["state"] = "done"
         except Exception as error:
-            job["detail"] = str(error)
-            job["state"] = "canceled" if job["cancel"].is_set() else "error"
+            if job["cancel"].is_set():
+                job["state"] = "canceled"
+            else:
+                report = report_error(kind, error)
+                job.update(report)
+                if kind not in OPERATIONS:
+                    job["detail"] = str(error)
+                job["state"] = "error"
     threading.Thread(target=run, daemon=True).start()
     return {"id": job_id}
 
@@ -927,7 +968,7 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
         if ass_file is not None:
             ass_file.unlink(missing_ok=True)
 
-def cut_source(cut):
+def cut_interval_source(cut):
     if cut.video not in videos:
         load_video(cut.video)
     if cut.format not in SIZES or not (math.isfinite(cut.start) and math.isfinite(cut.end) and 0 <= cut.start < cut.end):
@@ -935,6 +976,10 @@ def cut_source(cut):
     path, duration = videos[cut.video]
     if cut.end > duration:
         raise HTTPException(422, "O fim ultrapassa a duração do vídeo.")
+    return path, duration
+
+def cut_source(cut):
+    path, duration = cut_interval_source(cut)
     if cut.caption and cut.caption.font not in FONTS:
         raise HTTPException(422, "Fonte de legenda inválida.")
     if cut.layout not in {"center", "follow", "split", "gameplay", "blur", "auto", "custom"}:
@@ -994,14 +1039,16 @@ def layout_tracking(job, path, start, end):
 
 @app.post("/api/rastrear")
 def start_tracking(cut: CutRequest):
-    path, _ = cut_source(cut)
+    path, _ = cut_interval_source(cut)
+    if cut.end - cut.start > MAX_TRACK_SECONDS:
+        raise HTTPException(422, "Selecione até 5 minutos para acompanhar rostos.")
     if cut.layout not in {"follow", "split", "auto", "custom"}:
         raise HTTPException(422, "Escolha um layout que acompanhe rostos.")
     return begin_job("tracking", layout_tracking, path, cut.start, cut.end)
 
 @app.post("/api/plano-edicao")
 def start_editing_plan(cut: CutRequest):
-    path, _ = cut_source(cut)
+    path, _ = cut_interval_source(cut)
     return begin_job("editing", editing_plan, path, cut)
 
 @app.post("/api/exportar")
@@ -1069,7 +1116,7 @@ async def job_status(job_id: str, wait: bool=False):
     job = jobs[job_id]
     if wait and job["state"] == "running":
         await asyncio.sleep(0.4)
-    data = {key: job[key] for key in ("state", "progress", "result", "detail", "phase", "device", "items", "encoder", "notice", "model_bytes", "model_total", "live_phrases", "vod_completed", "vod_total", "recorded_seconds", "found_cuts") if key in job}
+    data = {key: job[key] for key in ("state", "progress", "result", "detail", "error_details", "phase", "device", "items", "encoder", "notice", "model_bytes", "model_total", "live_phrases", "vod_completed", "vod_total", "recorded_seconds", "found_cuts") if key in job}
     if "items" in job:
         data["progress"] = min(1, (job.get("completed", 0) + job["progress"]) / max(1,len(job["items"])))
     return data
