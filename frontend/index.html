@@ -541,6 +541,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
   <img class="studio-logo" src="/hookcut-icon.png" alt=""><strong class="studio-wordmark">Hook<span>cut</span></strong>
   <span id="top-project" class="top-project" hidden></span><span id="source-resolution" class="media-spec" hidden></span>
   <nav class="studio-top-actions" aria-label="Projeto">
+    <button id="save-project-now" type="button" class="ghost top-new" hidden>Salvar projeto</button>
     <button id="new-video" class="ghost top-new" hidden><span data-icon="plus"></span>Novo vídeo</button>
     <details id="top-tools" class="studio-popover"><summary class="icon-button" aria-label="Mais opções" title="Projetos e configurações"><span data-icon="ellipsis"></span></summary>
       <div class="popover-menu">
@@ -1043,7 +1044,12 @@ async function api(path, body, signal) {
     }
   }
   const response = await fetch('/api/' + path, options);
-  const data = await response.json();
+  const data = await response.json().catch(() => null);
+  if (!data) {
+    throw new Error(response.status >= 500
+      ? 'O Hookcut encontrou um erro interno nesta operação. Tente novamente.'
+      : 'O Hookcut recebeu uma resposta inesperada.');
+  }
   if (!response.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Confira os dados informados.');
   return data;
 }
@@ -1188,7 +1194,7 @@ function cut() {
 function outputOptions() {
   return {video:current.id, format:el('format').value, editing:editOptions(),
     layout: activeLayout, seam_ratio:numeric('seam-ratio'), seam_softness:numeric('seam-soft'), gameplay: ['gameplay','custom','auto'].includes(activeLayout) ? gameplaySource?.id ?? null : null,
-    facecam:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null,
+    facecam:activeLayout==='custom'?loadCamera()??null:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null,
     broll:plannedBroll(selectedClip), background_audio:el('background-audio').checked, background_volume:numeric('background-volume'),
     caption:captionOptions(),preset:el('export-preset').value || null,brand:brandForClip(selectedClip),export_options:exportOptions()};
 }
@@ -1604,7 +1610,7 @@ function clipCard(clip) {
   const cover=element('div','cut-cover');
   const image=document.createElement('img');image.alt='';image.loading=clip===selectedClip?'eager':'lazy';
   const query=new URLSearchParams({time:clip.start,end:clip.end,portrait:true,layout:activeLayout});
-  const camera=activeLayout==='auto'&&(manualFacecam||faceTrack?.facecam);
+  const camera=activeLayout==='custom'?loadCamera():activeLayout==='auto'&&(manualFacecam||faceTrack?.facecam);
   if(camera) query.set('facecam',camera.join(','));
   if(gameplaySource) query.set('gameplay',gameplaySource.id);
   query.set('seam_ratio',numeric('seam-ratio'));query.set('seam_softness',numeric('seam-soft'));
@@ -2140,9 +2146,8 @@ function refreshLayoutSamples(){
     const layout=button.dataset.layout;
     const query=new URLSearchParams({time,portrait:true,layout,
       seam_ratio:numeric('seam-ratio'),seam_softness:numeric('seam-soft')});
-    if(layout==='auto' && (manualFacecam || faceTrack?.facecam)){
-      query.set('facecam',(manualFacecam||faceTrack.facecam).join(','));
-    }
+    const region=layout==='custom'?loadCamera():layout==='auto'&&(manualFacecam||faceTrack?.facecam);
+    if(region)query.set('facecam',region.join(','));
     if(gameplaySource)query.set('gameplay',gameplaySource.id);
     let image=button.querySelector('img');
     if(!image){
@@ -2444,8 +2449,9 @@ function drawLayout() {
   const at = facePositions(video.currentTime);
   ctx.fillStyle = '#101a17';
   ctx.fillRect(0,0,w,h);
-  const detectedFacecam=manualFacecam||faceTrack?.facecam;
-  const layout = activeLayout === 'auto' ? (detectedFacecam ? 'streamer' : 'blur') : activeLayout;
+  const detectedFacecam=activeLayout==='custom'?loadCamera():manualFacecam||faceTrack?.facecam;
+  const layout=activeLayout==='auto'?(detectedFacecam?'streamer':'blur'):
+    activeLayout==='custom'&&detectedFacecam?'streamer':activeLayout;
   const outline=el('facecam-outline');
   outline.hidden=!(activeLayout==='auto'&&detectedFacecam);
   if (layout === 'custom') {
@@ -2580,7 +2586,7 @@ cameraPicker.onclose=()=>{
   cameraPicker.returnValue='';
   try { for(const key of cameraKeys())localStorage.setItem(key,JSON.stringify(cameraRegion)); }
   catch { toast('Não consegui salvar a posição para os próximos vídeos.',true); }
-  chooseLayout('auto');
+  chooseLayout(activeLayout==='custom'?'custom':'auto');
   manualFacecam=[...cameraRegion];
   drawLayout();refreshCaptionCues();renderClips();scheduleProjectSave();
 };
@@ -3137,7 +3143,7 @@ function projectState() {
   return {start:el('start').value, end:el('end').value, format:el('format').value,
     platform:current?.platform || null, source_url:current?.source_url || null,
     transcript:transcript?.id ?? null, language:el('language').value, layout:activeLayout, facecam:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null, seamRatio:numeric('seam-ratio'), seamSoftness:numeric('seam-soft'),
-    gameplay:gameplaySource?.id ?? null, background_audio:el('background-audio').checked,background_volume:numeric('background-volume'), clips, selected:selectedClip?.id ?? null, queue,
+    gameplay:gameplaySource?.id ?? null, background_audio:el('background-audio').checked,background_volume:numeric('background-volume'), clips, selected:selectedClip?.id ?? null, selected_cut_ids:[...selectedCutIds], queue,
     batch_folder:lastBatchFolder ?? null, queue_states:batchSelection ? [] : queueStates,
     export_quality:exportOptions(), preset:el('export-preset').value, assets:Object.fromEntries(Object.entries(brandAssets).map(([key,value])=>[key,value.id])),
     brand:brandOptions(), editing:editOptions(), captions:captionOptions(),
@@ -3165,6 +3171,21 @@ function scheduleProjectSave() {
   clearTimeout(projectSaves.get(token)?.timer);
   projectSaves.set(token,{json,timer:setTimeout(()=>{ persistProject(token); },240)});
 }
+el('save-project-now').onclick=async()=>{
+  if(!current || restoring)return;
+  const token=current.id;
+  const button=el('save-project-now');
+  button.disabled=true;
+  try {
+    scheduleProjectSave();
+    await persistProject(token);
+    toast('Projeto salvo. Você pode retomá-lo em Projetos.');
+  } catch(error){
+    toast('Não consegui salvar o projeto: '+error.message,true);
+  } finally {
+    button.disabled=false;
+  }
+};
 document.addEventListener('change',scheduleProjectSave);
 window.addEventListener('pagehide',()=>{
   if (!projectSessionKey) return;
@@ -3249,6 +3270,10 @@ async function openProject(token) {
     }
     clips=Array.isArray(state.clips) ? state.clips : [];
     selectedClip=clips.find(clip=>clip.id===state.selected);
+    const storedSelection=Array.isArray(state.selected_cut_ids) ? state.selected_cut_ids : [];
+    selectedCutIds.clear();
+    for(const clip of clips) if(storedSelection.includes(clip.id)) selectedCutIds.add(clip.id);
+    updateSelectedCutBar();
     if (data.gameplay) {
       gameplaySource=data.gameplay;
       gameplayVideo.loop=true;
@@ -3501,6 +3526,7 @@ function updateViewerLabels() {
   el('edit-selected').disabled=!!busy;
 }
 function setScreen(next) {
+  el('save-project-now').hidden=!current || !['results','editor'].includes(next);
   studioScreen=next;
   el('workspace').dataset.screen=next;
   const home=el('screen-home');
@@ -3915,13 +3941,12 @@ async function pipelineJob(task,path,body,update) {
   }
   task.job=handle.id;
   while (autoFlow===task && !task.canceled) {
-    const state=await api('tarefa/'+handle.id,undefined,task.controller.signal);
+    const state=await api('tarefa/'+handle.id+'?wait=true',undefined,task.controller.signal);
     if (autoFlow!==task) return null;
     if (state.state==='done') {task.job=undefined;return state.result;}
     if (state.state==='canceled') return null;
     if (state.state==='error') {update(state);throw new Error(state.detail || 'O processamento foi interrompido.');}
     update(state);
-    await sleep(400);
   }
   return null;
 }
@@ -4023,8 +4048,9 @@ async function runPipeline(source,previousScreen) {
     clipStatus(clips.length?'':(result.notice || 'Nenhum trecho completo nessas durações.'));
     if (result.notice && clips.length) toast(result.notice);
     scheduleProjectSave();
+    try {await persistProject(data.id);}
+    catch(error){toast('Os cortes estão prontos, mas o projeto não foi salvo: '+error.message,true);}
     paintProcess(task,5,100);
-    await sleep(420);
     if (autoFlow===task) {
       setScreen('results');
       animateCutCards=true;

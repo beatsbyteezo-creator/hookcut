@@ -939,9 +939,9 @@ def cut_source(cut):
         raise HTTPException(422, "Fonte de legenda inválida.")
     if cut.layout not in {"center", "follow", "split", "gameplay", "blur", "auto", "custom"}:
         raise HTTPException(422, "Layout inválido.")
-    if cut.layout in {"follow", "split", "auto", "custom"} and cut.end - cut.start > MAX_TRACK_SECONDS:
+    if cut.layout in {"follow", "split", "auto", "custom"} and cut.facecam is None and cut.end - cut.start > MAX_TRACK_SECONDS:
         raise HTTPException(422, "Selecione até 5 minutos para acompanhar rostos.")
-    if layout in {"gameplay","custom","streamer"} and cut.gameplay is not None and cut.gameplay not in videos:
+    if cut.layout in {"gameplay","custom","auto"} and cut.gameplay is not None and cut.gameplay not in videos:
         load_video(cut.gameplay)
     if cut.preset and cut.preset not in EXPORT_PRESETS:
         raise HTTPException(422, "Perfil de exportação inválido.")
@@ -995,8 +995,6 @@ def layout_tracking(job, path, start, end):
 @app.post("/api/rastrear")
 def start_tracking(cut: CutRequest):
     path, _ = cut_source(cut)
-    if cut.caption and cut.caption.font not in FONTS:
-        raise HTTPException(422, "Fonte de legenda inválida.")
     if cut.layout not in {"follow", "split", "auto", "custom"}:
         raise HTTPException(422, "Escolha um layout que acompanhe rostos.")
     return begin_job("tracking", layout_tracking, path, cut.start, cut.end)
@@ -1065,10 +1063,12 @@ def prepare_preview(token: str):
     return begin_job("preview", make_preview, token)
 
 @app.get("/api/tarefa/{job_id}")
-def job_status(job_id: str):
+async def job_status(job_id: str, wait: bool=False):
     if job_id not in jobs:
         raise HTTPException(404, "Tarefa indisponível.")
     job = jobs[job_id]
+    if wait and job["state"] == "running":
+        await asyncio.sleep(0.4)
     data = {key: job[key] for key in ("state", "progress", "result", "detail", "phase", "device", "items", "encoder", "notice", "model_bytes", "model_total", "live_phrases", "vod_completed", "vod_total", "recorded_seconds", "found_cuts") if key in job}
     if "items" in job:
         data["progress"] = min(1, (job.get("completed", 0) + job["progress"]) / max(1,len(job["items"])))
@@ -2357,6 +2357,12 @@ def main():
             return {"started":True}
     if sys.platform == "win32":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Hookcut.Desktop")
+    # Keep processing progress and stage transitions responsive while minimized.
+    webview_args = os.environ.get("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "")
+    os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = (
+        f"{webview_args} --disable-background-timer-throttling "
+        "--disable-renderer-backgrounding --disable-backgrounding-occluded-windows"
+    ).strip()
     webview.create_window("Hookcut", f"http://{ALLOWED_HOST}", width=1180, height=900,
                           min_size=(420, 560), background_color="#13201d", js_api=Desktop())
     app_updater.check_async()

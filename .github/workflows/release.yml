@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Melhora a qualidade de download e exportação, adiciona marcação de câmera por canal, Whisper large-v3, e ajustes na configuração de cortes e na timeline.
+          Corrige erro nos layouts, melhora o processamento com a janela em segundo plano e adiciona o botão Salvar projeto.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
