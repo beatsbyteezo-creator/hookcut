@@ -11,6 +11,9 @@ projetos/
 saidas/
 Hookcut - Exportacoes/
 backend/modelos/
+/Hookcut.exe
+/Hookcut.exe.sha256
+/hookcut-updates/
 *.sqlite3
 *.db
 .env
