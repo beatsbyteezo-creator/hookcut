@@ -1,0 +1,25 @@
+# Ambiente e arquivos temporarios
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.log
+.pytest_cache/
+
+# Projetos locais, caches e arquivos de usuario
+projetos/
+saidas/
+Hookcut - Exportacoes/
+backend/modelos/
+*.sqlite3
+*.db
+.env
+.env.*
+
+# Editor e sistema
+.vscode/
+.idea/
+Thumbs.db
+Desktop.ini
+*.tmp
+*.part

@@ -1,0 +1,63 @@
+name: Release Hookcut
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: "Versao, por exemplo 0.1.2"
+        required: true
+        type: string
+      release_notes:
+        description: "Resumo das mudancas"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && 'main' || github.ref }}
+
+      - name: Definir versao e notas
+        shell: pwsh
+        run: |
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch') {
+            $version = '${{ inputs.release_version }}'.TrimStart('v')
+            $notes = @'
+          ${{ inputs.release_notes }}
+          '@
+          } else {
+            $version = '${{ github.ref_name }}'.TrimStart('v')
+            $notes = 'Atualizacao Hookcut ' + $version
+          }
+          if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Versao invalida: $version" }
+          $metadata = Get-Content version.json -Raw | ConvertFrom-Json
+          if ($metadata.version -ne $version) { throw "version.json precisa conter $version" }
+          "RELEASE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "RELEASE_NOTES<<EOF" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          $notes | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "EOF" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Montar pacote de atualizacao
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'hookcut-release'
+          New-Item -ItemType Directory -Path $stage | Out-Null
+          Copy-Item backend,frontend,version.json,requirements.txt,README.md,Hookcut.bat -Destination $stage -Recurse
+          Compress-Archive -Path (Join-Path $stage '*') -DestinationPath 'Hookcut-Update.zip' -CompressionLevel Optimal
+          $hash = (Get-FileHash 'Hookcut-Update.zip' -Algorithm SHA256).Hash.ToLower()
+          "$hash  Hookcut-Update.zip" | Set-Content 'Hookcut-Update.sha256' -Encoding ascii
+
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          gh release create "v${{ env.RELEASE_VERSION }}" Hookcut-Update.zip Hookcut-Update.sha256 --title "Hookcut v${{ env.RELEASE_VERSION }}" --notes "$env:RELEASE_NOTES"
