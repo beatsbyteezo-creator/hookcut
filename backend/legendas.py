@@ -228,9 +228,15 @@ def ass_text(cues, style, width, height):
     outline_color = ass_color(style["outline_color"])
     accent = ass_color(style["highlight"])
     keyword = ass_color(style.get("keyword_color",BASE_STYLE["keyword_color"]))
-    margin = round(width*.065)
-    alignment = 5 if style.get("seam") else 2
-    anchor = f"{{\\an{alignment}\\pos({width//2},{round(height*style['position']/100)})}}"
+    x = style.get("x")
+    y = style.get("y")
+    center = width * (x if x is not None else 50) / 100
+    box = width * style.get("box_width",87) / 100
+    left = max(0, round(center-box/2))
+    right = max(0, round(width-center-box/2))
+    alignment = 5 if style.get("seam") or y is not None else 2
+    vertical = y if y is not None else style["position"]
+    anchor = f"{{\\an{alignment}\\pos({round(center)},{round(height*vertical/100)})}}"
     lines = [
         "[Script Info]", "ScriptType: v4.00+", f"PlayResX: {width}", f"PlayResY: {height}",
         "WrapStyle: 0", "ScaledBorderAndShadow: yes", "", "[V4+ Styles]",
@@ -238,7 +244,7 @@ def ass_text(cues, style, width, height):
         "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, "
         "Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
         f"Style: Caption,{font},{style['size']},&H00{color},&H00{accent},&H00{outline_color},&H90000000,"
-        f"{-1 if style['bold'] else 0},0,0,0,100,100,0,0,1,{style['outline']},{style['shadow']},2,{margin},{margin},0,1",
+        f"{-1 if style['bold'] else 0},0,0,0,100,100,0,0,1,{style['outline']},{style['shadow']},2,{left},{right},0,1",
         "", "[Events]", "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     for item in cues:

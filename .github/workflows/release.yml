@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Atualiza o layout Meu estilo, a marcação da câmera, as legendas amarelas, os títulos e a tela Configurar.
+          Adiciona legendas ajustáveis na prévia, mantém o último quadro válido do fundo durante a reprodução e limita cada corte a 70 segundos.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@

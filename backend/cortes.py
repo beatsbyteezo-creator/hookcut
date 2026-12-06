@@ -57,8 +57,9 @@ def sentences(segments):
             if current and len(current) >= 5:
                 gap = token["start"] - last_time
                 last_word = normalize(current[-1]).strip(" ,.;:!?")
-                next_word = normalize(fragment).split()[0].strip(" ,.;:!?")
-                if ((gap >= .38 or (gap >= .23 and last_time-start >= 19))
+                next_words = normalize(fragment).split()
+                next_word = next_words[0].strip(" ,.;:!?") if next_words else ""
+                if ((gap >= .4)
                         and last_word not in weak and next_word not in weak):
                     close(last_time)
                     previous_end = last_time
@@ -197,7 +198,11 @@ def sentence_summary(text):
     return line if line.endswith((".", "!", "?", "…")) else line + "."
 
 
-def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), title="", scene_points=(), on_pick=None):
+MAX_CUT_SECONDS = 70
+
+def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), title="", scene_points=(), on_pick=None, ideal=40):
+    minimum = max(15, minimum)
+    maximum = min(MAX_CUT_SECONDS, maximum)
     phrases = sentences(segments)
     if not phrases:
         return []
@@ -210,7 +215,7 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
     documents = Counter(word for words in words_by_phrase for word in words)
     title_words = set(topic_words(title))
     labels = spellings(title, phrases)
-    goal = min(maximum, max(minimum, 36))
+    goal = min(maximum, max(minimum, ideal))
     candidates = []
     excluded_intervals = []
     for key in excluded:
@@ -218,14 +223,14 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
         excluded_intervals.append((start, end))
 
     for first, (start, _, opener, pause) in enumerate(phrases):
-        if first and not finish_sentence(phrases[first-1][2]) and pause < .65:
+        if first and not finish_sentence(phrases[first-1][2]) and pause < .4:
             continue
         stop = bisect_right(ends, start + maximum, lo=first)
         terms = Counter()
         opening = normalize(opener)
         for last in range(first, stop):
             terms.update(words_by_phrase[last])
-            if not finish_sentence(phrases[last][2]):
+            if not finish_sentence(phrases[last][2]) and not (last+1 < len(phrases) and phrases[last+1][3] >= .4):
                 continue
             end = min(duration, ceil(ends[last] * 100) / 100)
             begin = max(0, floor(start * 100) / 100)
@@ -244,7 +249,7 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
 
             if len(words_by_phrase[first]) < 3 or META_OPEN.search(opening):
                 continue
-            score = 36 - min(12, abs(length - goal) * .31)
+            score = 36 - min(12, abs(length - goal) * .31) - max(0, length - 55) * .65
             reasons = []
             if not FILLER_START.search(opening):
                 score += 6

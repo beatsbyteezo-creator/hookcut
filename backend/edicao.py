@@ -214,9 +214,8 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
         elapsed = sum(entry[2] for entry in broll)
         tail = max(0,plan["duration"]-elapsed)
         if tail > 1/fps:
-            graph.append(f"[{video_label}]split=2[mainvideo][brollfallback]")
-            video_label="mainvideo"
-            broll=[*broll,("brollfallback",elapsed,tail,False)]
+            last = broll[-1]
+            broll = [*broll[:-1], (*last[:2], last[2] + tail, *last[3:])]
         overlap = min(.18,min(entry[2] for entry in broll)/2) if len(broll)>1 else 0
         for index, entry in enumerate(broll):
             input_index, offset, length, still = entry[:4]
@@ -632,6 +631,7 @@ def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, ga
             f"a='255*clip(({top_end}-Y)/{max(1,overlap)},0,1)'[streamfade]",
             "[streambase][streamfade]overlay=0:0:shortest=1:eof_action=endall[layoutv]",
         ])
+        return
     elif layout == "split":
         points = project_tracking(tracking, kept)
         graph.extend([

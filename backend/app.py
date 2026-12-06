@@ -30,7 +30,7 @@ import uvicorn
 from fastapi import Form, FastAPI, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
-from cortes import audio_energy, suggest
+from cortes import MAX_CUT_SECONDS, audio_energy, suggest
 from estudio import MIME, PRESETS as EXPORT_PRESETS, QUALITY, StudioStore, add_brand, publication_local, slug, structured_openai
 from qualidade import AUDIO_NORM, AUTOMATION, DISPLAY_SIZE, QUALITY_SPECS, encoder_args, has_nvenc, inspect_streams, realesrgan_binary, scenes, upscale_frames
 from legendas import BASE_STYLE, FONTS, PRESETS, ass_text, caption_cues, group_seam_cues, slice_cues, srt_text
@@ -72,7 +72,7 @@ def executable(name):
 
 LOG_PATH = ROOT / "hookcut.log"
 error_logger = logging.getLogger("hookcut.errors")
-error_logger.setLevel(logging.ERROR)
+error_logger.setLevel(logging.WARNING)
 error_logger.propagate = False
 if not error_logger.handlers:
     handler = RotatingFileHandler(LOG_PATH, maxBytes=1024 * 1024, backupCount=2, encoding="utf-8", delay=True)
@@ -132,6 +132,15 @@ async def protect_local_app(request: Request, call_next):
 @app.get("/")
 def home():
     return FileResponse(RESOURCE_ROOT / "frontend" / "index.html")
+
+class PreviewBackgroundEvent(BaseModel):
+    source: str = Field(max_length=20)
+
+@app.post("/api/previa/fundo")
+def record_preview_background(event: PreviewBackgroundEvent):
+    if event.source in {"gameplay", "broll"}:
+        error_logger.warning("Prévia: fallback substituído por %s (primeiro quadro disponível).", event.source)
+    return {"ok": True}
 
 @app.get("/api/session")
 def session():
@@ -711,6 +720,9 @@ class EditingOptions(BaseModel):
 class CaptionOptions(BaseModel):
     transcript: str
     my_style: bool = False
+    x: float | None = Field(default=None, ge=5, le=95)
+    y: float | None = Field(default=None, ge=5, le=95)
+    box_width: float = Field(default=87, ge=25, le=90)
     burn: bool = False
     emoji: bool = False
     font: str = BASE_STYLE["font"]
@@ -804,6 +816,8 @@ def encode_video(job, ffmpeg, source, filters, temporary, log_path, duration, fp
             log.flush()
             log.seek(0)
             lines=[line.strip() for line in log if line.strip()]
+            if lines:
+                error_logger.error("FFmpeg (%s):\n%s", encoder, "\n".join(lines))
             problem=[line for line in lines if re.search(
                 r"error|failed|cannot|could not|invalid|no such|unable|not found|denied",line,re.IGNORECASE)]
             detail="\n".join((problem or lines)[-5:])[-1200:]
@@ -819,7 +833,12 @@ def encode_video(job, ffmpeg, source, filters, temporary, log_path, duration, fp
                 reason+="\nCPU: "+detail
             raise RuntimeError(reason)
 
+def validate_export_duration(cut):
+    if cut.end - cut.start > MAX_CUT_SECONDS + 1e-6:
+        raise ValueError("Cada corte pode ter no máximo 70 segundos. Ajuste o intervalo no editor.")
+
 def render_cut(job,path,cut,folder=None,filename=None,quality=None):
+    validate_export_duration(cut)
     preferences=studio.preferences()
     options=cut.export_options or ExportOptions()
     media=video_facts.get(cut.video) or load_video(cut.video)
@@ -883,7 +902,7 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
         ass_file=PROJECTS/("legenda-"+uuid4().hex+".ass")
         style = cut.caption.model_dump()
         style["seam"] = layout == "streamer"
-        if style["seam"]:
+        if style["seam"] and cut.caption.y is None:
             style["position"] = cut.seam_ratio
         ass_content = ass_text(cues,style,width,height)
         subtitles=f",ass=filename=projetos/{ass_file.name}:fontsdir=frontend/fonts"
@@ -1372,7 +1391,7 @@ class SuggestionsRequest(BaseModel):
     video: str
     transcript: str
     minimum: int = Field(ge=15, le=90)
-    maximum: int = Field(ge=15, le=90)
+    maximum: int = Field(ge=15, le=MAX_CUT_SECONDS)
     count: int = Field(ge=5, le=15)
     exclude: list[str] = Field(default_factory=list, max_length=1500)
     use_ai: bool = False
@@ -1412,7 +1431,7 @@ def suggest_cuts(job, path, duration, request):
     candidates = suggest(segments,duration,request.minimum,request.maximum,
         request.count,set(request.exclude),energy_cache[path],title,
         scene_cache.get(path,[]) if automation["scenes"] else [],
-        report_cut_picker(job,media[1].get("source_offset",0) if media else 0))
+        report_cut_picker(job,media[1].get("source_offset",0) if media else 0), ideal=studio.preferences().get("cut_ideal",40))
     if request.use_ai and automation["ai"] and candidates and studio.preferences()["has_key"]:
         try:
             candidates=enhance_suggestions(candidates,segments)
@@ -1824,15 +1843,16 @@ class PreferencesRequest(BaseModel):
     mood_mode: str = Field(default="local",pattern=r"^(local|api)$")
     chat_signal: bool = False
     semantic_broll: bool = False
-    cut_min: int = Field(default=20,ge=15,le=90)
-    cut_max: int = Field(default=60,ge=15,le=90)
+    cut_min: int = Field(default=15,ge=15,le=MAX_CUT_SECONDS)
+    cut_max: int = Field(default=70,ge=15,le=MAX_CUT_SECONDS)
+    cut_ideal: int = Field(default=40,ge=25,le=55)
     cut_count: int = Field(default=8,ge=5,le=15)
 
 @app.get("/api/configuracoes")
 def load_preferences():
     saved=studio.preferences()
     return {"completion_sound":True, **saved,
-            "cut_min":saved.get("cut_min",20),"cut_max":saved.get("cut_max",60),"cut_count":saved.get("cut_count",8),
+            "cut_min":min(MAX_CUT_SECONDS,saved.get("cut_min",15)),"cut_max":min(MAX_CUT_SECONDS,saved.get("cut_max",70)),"cut_ideal":saved.get("cut_ideal",40),"cut_count":saved.get("cut_count",8),
             "default_output":str(OUTPUTS),
             "presets":[{"id":key,**data} for key,data in EXPORT_PRESETS.items()],
             "has_nvenc":has_nvenc(executable("ffmpeg")),"has_upscale":bool(realesrgan_binary()),
@@ -2044,7 +2064,7 @@ class AutoCutsRequest(BaseModel):
     video: str
     language: str = "pt"
     minimum: int = Field(ge=15, le=90)
-    maximum: int = Field(ge=15, le=90)
+    maximum: int = Field(ge=15, le=MAX_CUT_SECONDS)
     count: int = Field(ge=5, le=15)
     use_ai: bool = False
     manual: bool = False
@@ -2085,7 +2105,7 @@ class LongVodRequest(LinkRequest):
     title: str = Field(default="VOD",max_length=300)
     language: str = Field(default="pt",pattern=r"^(pt|auto)$")
     minimum: int = Field(ge=15,le=90)
-    maximum: int = Field(ge=15,le=90)
+    maximum: int = Field(ge=15,le=MAX_CUT_SECONDS)
     count: int = Field(ge=5,le=15)
     use_ai: bool = False
 
@@ -2175,7 +2195,7 @@ def assemble_vod(job,address,request):
     energy=audio_energy(executable("ffmpeg"),audio,job)
     origin=request.start or 0
     candidates=suggest(source_transcript["segments"],duration,request.minimum,request.maximum,
-                       request.count,set(),energy,request.title,[],report_cut_picker(job,origin))
+                       request.count,set(),energy,request.title,[],report_cut_picker(job,origin),ideal=studio.preferences().get("cut_ideal",40))
     if request.use_ai and candidates and studio.preferences()["has_key"] and studio.preferences()["automation"]["ai"]:
         try:
             candidates=enhance_suggestions(candidates,source_transcript["segments"])
