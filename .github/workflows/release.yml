@@ -44,9 +44,9 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          O Hookcut verifica atualizações ao abrir e a cada 10 minutos enquanto estiver rodando.
-          Atualizações encontradas durante o uso podem ser adiadas; na próxima abertura, a instalação é retomada.
-          O download mostra o progresso, valida o SHA-256 e reinicia o app após aplicar a nova versão.
+          Exportações por NVENC agora tentam CPU automaticamente se a placa falhar.
+          Se o FFmpeg ainda falhar, a mensagem mostra o diagnóstico em vez de ocultar o erro.
+          O Hookcut segue verificando atualizações ao abrir e a cada 10 minutos.
           "@
           }
           if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Versao invalida: $version" }

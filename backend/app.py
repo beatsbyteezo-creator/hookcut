@@ -29,7 +29,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel, Field
 from cortes import audio_energy, suggest
 from estudio import MIME, PRESETS as EXPORT_PRESETS, QUALITY, StudioStore, add_brand, publication_local, slug, structured_openai
-from qualidade import AUDIO_NORM, AUTOMATION, DISPLAY_SIZE, QUALITY_SPECS, encoder_args, gpu_failure, has_nvenc, inspect_streams, realesrgan_binary, scenes, upscale_frames
+from qualidade import AUDIO_NORM, AUTOMATION, DISPLAY_SIZE, QUALITY_SPECS, encoder_args, has_nvenc, inspect_streams, realesrgan_binary, scenes, upscale_frames
 from legendas import BASE_STYLE, FONTS, PRESETS, ass_text, caption_cues, group_seam_cues, slice_cues, srt_text
 from importacao import chat_bins, imported_chat_bins, downloader_error, platform_name, public_url, score_chat
 from midias import music_features, rank_visual
@@ -730,13 +730,14 @@ SIZES = {"9:16": (1080, 1920), "1:1": (1080, 1080), "4:5": (1080, 1350), "16:9":
 def encode_video(job, ffmpeg, source, filters, temporary, log_path, duration, fps, quality, requested):
     chosen = "nvenc" if requested != "cpu" and has_nvenc(ffmpeg) else "cpu"
     used_fallback = requested == "nvenc" and chosen == "cpu"
+    nvenc_detail = ""
     for encoder in ([chosen,"cpu"] if chosen=="nvenc" else ["cpu"]):
         job.update(phase="encoding",progress=0,encoder=encoder)
         args = [ffmpeg,"-y","-hide_banner","-nostdin","-loglevel","error","-progress","pipe:1",
                 *source,*filters,*encoder_args(quality,encoder),"-pix_fmt","yuv420p",
                 "-fps_mode","cfr","-r",fps,"-c:a","aac","-b:a","192k","-ar","48000",
                 "-movflags","+faststart","-f","mp4",str(temporary)]
-        with log_path.open("w+",encoding="utf-8") as log:
+        with log_path.open("w+",encoding="utf-8",errors="replace") as log:
             with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=log,text=True,cwd=ROOT,
                                   creationflags=subprocess.CREATE_NO_WINDOW) as process:
                 job["process"] = process
@@ -753,11 +754,23 @@ def encode_video(job, ffmpeg, source, filters, temporary, log_path, duration, fp
                 raise RuntimeError("Exportação cancelada.")
             if not code and temporary.is_file() and temporary.stat().st_size>0:
                 return encoder,used_fallback
+            log.flush()
             log.seek(0)
-            if encoder=="nvenc" and gpu_failure(log.read()):
+            lines=[line.strip() for line in log if line.strip()]
+            problem=[line for line in lines if re.search(
+                r"error|failed|cannot|could not|invalid|no such|unable|not found|denied",line,re.IGNORECASE)]
+            detail="\n".join((problem or lines)[-5:])[-1200:]
+            if encoder=="nvenc":
+                nvenc_detail=detail
                 used_fallback=True
                 continue
-            raise RuntimeError("O FFmpeg não conseguiu exportar este trecho.")
+            reason="O FFmpeg não conseguiu exportar este trecho."
+            if nvenc_detail:
+                reason+="\nO NVENC falhou; a tentativa por CPU também falhou."
+                reason+="\nNVENC: "+nvenc_detail
+            if detail:
+                reason+="\nCPU: "+detail
+            raise RuntimeError(reason)
 
 def render_cut(job,path,cut,folder=None,filename=None,quality=None):
     preferences=studio.preferences()
