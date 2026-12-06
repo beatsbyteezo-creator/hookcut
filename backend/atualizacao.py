@@ -10,8 +10,10 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import re
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -111,6 +113,113 @@ class GitHubUpdater:
             pass
         self._pending_version = None
 
+    def _download_asset(self, url, destination, expected_size=0):
+        def sequential():
+            digest = hashlib.sha256()
+            request = Request(url, headers={"User-Agent": "Hookcut-Updater", "Accept-Encoding": "identity"})
+            with urlopen(request, timeout=60) as response, destination.open("wb") as output:
+                total = int(response.headers.get("Content-Length") or expected_size or 0)
+                received = 0
+                while block := response.read(1024 * 1024):
+                    output.write(block)
+                    digest.update(block)
+                    received += len(block)
+                    if total:
+                        self._report(percent=min(99, int(received * 100 / total)),
+                                     message=f"Baixando a atualização · {received // 1048576} de {max(1,total // 1048576)} MB")
+            return digest.hexdigest()
+
+        chunk_size = 8 * 1024 * 1024
+        try:
+            head = Request(url, headers={"User-Agent": "Hookcut-Updater"}, method="HEAD")
+            with urlopen(head, timeout=20) as response:
+                total = int(response.headers.get("Content-Length") or expected_size or 0)
+                if response.headers.get("Accept-Ranges", "").lower() != "bytes" or total < chunk_size * 2:
+                    return sequential()
+        except Exception:
+            return sequential()
+
+        ranges = [(start, min(start + chunk_size, total) - 1)
+                  for start in range(0, total, chunk_size)]
+        parts_dir = destination.with_name(destination.name + ".parts")
+        shutil.rmtree(parts_dir, ignore_errors=True)
+        parts_dir.mkdir(parents=True, exist_ok=True)
+        progress_lock = threading.Lock()
+        part_progress = [0] * len(ranges)
+        downloaded = 0
+        last_percent = -1
+
+        def report_part(index, amount):
+            nonlocal downloaded, last_percent
+            with progress_lock:
+                downloaded += amount - part_progress[index]
+                part_progress[index] = amount
+                percent = min(99, int(downloaded * 100 / total))
+                should_report = percent > last_percent
+                if should_report:
+                    last_percent = percent
+            if should_report:
+                self._report(percent=percent,
+                             message=f"Baixando a atualização · {percent}% · {min(4,len(ranges))} conexões")
+
+        def fetch_part(index, byte_range):
+            start, end = byte_range
+            expected_bytes = end - start + 1
+            part = parts_dir / f"{index:04d}.part"
+            last_error = None
+            for attempt in range(3):
+                report_part(index, 0)
+                received = 0
+                try:
+                    request = Request(url, headers={
+                        "User-Agent": "Hookcut-Updater", "Accept-Encoding": "identity",
+                        "Range": f"bytes={start}-{end}",
+                    })
+                    with urlopen(request, timeout=60) as response:
+                        expected_range = f"bytes {start}-{end}/{total}"
+                        if response.status != 206 or response.headers.get("Content-Range") != expected_range:
+                            raise RuntimeError("O GitHub não confirmou um bloco válido da atualização.")
+                        with part.open("wb") as output:
+                            while block := response.read(1024 * 1024):
+                                output.write(block)
+                                received += len(block)
+                                report_part(index, received)
+                    if received != expected_bytes:
+                        raise RuntimeError("Um bloco da atualização chegou incompleto.")
+                    return part
+                except Exception as error:
+                    last_error = error
+                    part.unlink(missing_ok=True)
+                    report_part(index, 0)
+                    if attempt < 2:
+                        time.sleep(0.4 * (attempt + 1))
+            raise RuntimeError(f"Falha ao baixar um bloco: {last_error}")
+
+        try:
+            try:
+                with ThreadPoolExecutor(max_workers=min(4, len(ranges))) as pool:
+                    futures = [pool.submit(fetch_part, index, byte_range)
+                               for index, byte_range in enumerate(ranges)]
+                    for future in as_completed(futures):
+                        future.result()
+            except Exception:
+                shutil.rmtree(parts_dir, ignore_errors=True)
+                self._report(percent=0, message="Tentando conexão compatível…")
+                return sequential()
+            digest = hashlib.sha256()
+            with destination.open("wb") as output:
+                for index in range(len(ranges)):
+                    part = parts_dir / f"{index:04d}.part"
+                    with part.open("rb") as source:
+                        while block := source.read(1024 * 1024):
+                            output.write(block)
+                            digest.update(block)
+            if destination.stat().st_size != total:
+                raise RuntimeError("O arquivo recebido ficou incompleto.")
+            return digest.hexdigest()
+        finally:
+            shutil.rmtree(parts_dir, ignore_errors=True)
+
     def _check(self, background=False):
         with self._lock:
             if self._state["status"] in {"downloading", "installing", "ready"}:
@@ -203,21 +312,10 @@ class GitHubUpdater:
             self._report(status="downloading", percent=0, message="Baixando a atualização…")
             temp = Path(tempfile.mkdtemp(prefix="hookcut-update-"))
             archive = temp / release.get("filename", "Hookcut-Update.zip")
-            digest = hashlib.sha256()
-            request = Request(release["bundle"], headers={"User-Agent": "Hookcut-Updater"})
-            with urlopen(request, timeout=30) as response, archive.open("wb") as output:
-                total = int(response.headers.get("Content-Length") or release.get("size") or 0)
-                received = 0
-                while block := response.read(1024 * 1024):
-                    output.write(block)
-                    digest.update(block)
-                    received += len(block)
-                    if total:
-                        self._report(percent=min(99, int(received * 100 / total)),
-                                     message=f"Baixando a atualização · {received // 1048576} de {max(1,total // 1048576)} MB")
+            digest = self._download_asset(release["bundle"], archive, release.get("size", 0))
             checksum_text = self._read(release["checksum"]).decode("ascii", "replace")
             expected = checksum_text.split()[0].strip().lower()
-            if len(expected) != 64 or digest.hexdigest() != expected:
+            if len(expected) != 64 or digest != expected:
                 raise RuntimeError("A verificação de integridade da atualização falhou.")
             self._report(status="installing", percent=100, message="Verificando e aplicando os arquivos…")
             if self.frozen:
