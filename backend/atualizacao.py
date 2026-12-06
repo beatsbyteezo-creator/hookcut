@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import hashlib
+import html
 import json
 import os
 from pathlib import Path, PurePosixPath
 import shutil
 import tempfile
 import threading
+import re
+import xml.etree.ElementTree as ET
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
@@ -57,19 +60,39 @@ class GitHubUpdater:
     def _check(self):
         endpoint = f"https://api.github.com/repos/{self.owner}/{self.repository}/releases/latest"
         try:
-            release = json.loads(self._read(endpoint).decode("utf-8"))
-            if release.get("draft") or release.get("prerelease"):
-                self._report(status="current")
-                return
-            version = str(release.get("tag_name", "")).lstrip("v")
-            assets = {item.get("name"): item for item in release.get("assets", [])}
-            bundle = assets.get("Hookcut-Update.zip")
-            checksum = assets.get("Hookcut-Update.sha256")
-            if not version or not bundle or not checksum:
-                raise ValueError("A release ainda não contém o pacote completo do Hookcut.")
-            self._release = {"version": version, "notes": str(release.get("body") or "")[:5000],
-                             "bundle": bundle["browser_download_url"], "checksum": checksum["browser_download_url"],
-                             "size": int(bundle.get("size") or 0)}
+            try:
+                release = json.loads(self._read(endpoint).decode("utf-8"))
+                if release.get("draft") or release.get("prerelease"):
+                    self._report(status="current")
+                    return
+                version = str(release.get("tag_name", "")).lstrip("v")
+                assets = {item.get("name"): item for item in release.get("assets", [])}
+                bundle = assets.get("Hookcut-Update.zip")
+                checksum = assets.get("Hookcut-Update.sha256")
+                if not version or not bundle or not checksum:
+                    raise ValueError("A release ainda não contém o pacote completo do Hookcut.")
+                self._release = {"version": version, "notes": str(release.get("body") or "")[:5000],
+                                 "bundle": bundle["browser_download_url"], "checksum": checksum["browser_download_url"],
+                                 "size": int(bundle.get("size") or 0)}
+            except Exception:
+                # O feed Atom não consome a cota pequena da API REST do GitHub.
+                feed_url = f"https://github.com/{self.owner}/{self.repository}/releases.atom"
+                feed = ET.fromstring(self._read(feed_url).decode("utf-8"))
+                entry = feed.find("{http://www.w3.org/2005/Atom}entry")
+                if entry is None:
+                    raise ValueError("Ainda não há uma release publicada para o Hookcut.")
+                link = entry.find("{http://www.w3.org/2005/Atom}link")
+                title = entry.findtext("{http://www.w3.org/2005/Atom}title", "")
+                version_match = re.search(r"v?(\d+\.\d+\.\d+)", (link.get("href", "") if link is not None else "") + " " + title)
+                if not version_match:
+                    raise ValueError("Não consegui identificar a versão no feed público do GitHub.")
+                version = version_match.group(1)
+                content = entry.findtext("{http://www.w3.org/2005/Atom}content", "")
+                notes = re.sub(r"<[^>]+>", " ", html.unescape(content)).strip()
+                base = f"https://github.com/{self.owner}/{self.repository}/releases/download/v{version}"
+                self._release = {"version": version, "notes": notes[:5000],
+                                 "bundle": f"{base}/Hookcut-Update.zip",
+                                 "checksum": f"{base}/Hookcut-Update.sha256", "size": 0}
             if self._version(version) <= self._version(self.version):
                 self._report(status="current", version=None, percent=0)
             else:
