@@ -389,7 +389,13 @@ staged = {quote(staged)}
 backup = target & ".old"
 On Error Resume Next
 If fso.FileExists(backup) Then fso.DeleteFile backup, True
-fso.MoveFile target, backup
+For attempt = 1 To 80
+  Err.Clear
+  fso.MoveFile target, backup
+  If Err.Number = 0 Then Exit For
+  If attempt = 80 Then WScript.Quit 2
+  WScript.Sleep 250
+Next
 If Err.Number <> 0 Then WScript.Quit 2
 Err.Clear
 fso.MoveFile staged, target
@@ -399,6 +405,8 @@ If Err.Number <> 0 Then
   WScript.Quit 3
 End If
 fso.DeleteFile backup, True
+Set processEnv = sh.Environment("PROCESS")
+processEnv("PYINSTALLER_RESET_ENVIRONMENT") = "1"
 sh.Run Chr(34) & target & Chr(34), 0, False
 '''
         helper = Path(tempfile.gettempdir()) / f"Hookcut-ApplyUpdate-{process_id}.vbs"

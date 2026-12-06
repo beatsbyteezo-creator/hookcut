@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          O download das atualizações agora usa conexões paralelas quando o servidor oferece suporte, com verificação SHA-256 e fallback automático.
+          Corrige o reinício do Hookcut após atualizar, evitando reutilizar a pasta temporária da versão anterior.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
