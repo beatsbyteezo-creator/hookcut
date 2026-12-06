@@ -309,7 +309,7 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
             summary = max(details, key=lambda phrase: len(set(topic_words(phrase[2])) & set(informative)) * 2
                           + min(6,len(set(topic_words(phrase[2])))))
             theme=topic_label(theme_keys,labels,plain)
-            headline=hook_title(theme,opener,summary[2],reasons)
+            headline=" ".join(hook_title(theme,opener,summary[2],reasons).split()[:8])
             if not reasons:
                 reasons.append("Fecha em fim de frase ou pausa")
             candidates.append({

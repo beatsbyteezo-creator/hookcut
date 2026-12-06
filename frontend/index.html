@@ -61,7 +61,7 @@ main{max-width:1520px}
 .inspector .feedback:empty{display:none}.inspector .feedback{font-size:.84rem}
 @media(max-width:1000px){.editor-grid{grid-template-columns:minmax(210px,.85fr) minmax(280px,1.15fr)}.editor-grid .inspector{grid-column:2;grid-row:2}.editor-grid .cuts{grid-row:span 2}}
 @media(max-width:700px){.editor-grid{grid-template-columns:1fr}.editor-grid .inspector,.editor-grid .cuts{grid-column:auto;grid-row:auto}.editor-grid .viewer{grid-row:1}.cut-list{max-height:550px}}
-.frame{overflow:hidden}.frame video{transition:transform .12s linear}.frame video.punch{transform:scale(1.13)}
+.frame{overflow:hidden}.frame video{transition:transform .12s linear}.frame video.punch{transform:scale(var(--punch-scale,1.13))}
 .timeline-panel{margin-top:16px}.timeline-heading{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}.timeline-heading h2{margin:0}.timeline-heading button{font-size:.83rem;min-height:33px;padding:6px 9px}
 .timeline-lane{position:relative;height:94px;margin:17px 12px 5px;background:#101a17;border:1px solid var(--line);border-radius:9px;touch-action:none;user-select:none;cursor:crosshair}
 .timeline-lane canvas,.timeline-spans{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;border-radius:8px}
@@ -76,7 +76,7 @@ main{max-width:1520px}
 .effect-settings .help{font-size:.8rem;margin:0}
 @media(prefers-reduced-motion:reduce){.frame video{transition:none}}
 .frame canvas.layout-canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill;transition:transform .12s linear;pointer-events:none}
-.frame.composed video{opacity:.001}.frame canvas.punch{transform:scale(1.13)}.live-caption{z-index:1}
+.frame.composed video{opacity:.001}.frame canvas.punch{transform:scale(var(--punch-scale,1.13))}.live-caption{z-index:1}
 .layout-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:7px}
 .layout-choice{min-height:74px;font-size:.78rem;line-height:1.2;display:grid;gap:7px;justify-items:center;align-content:center;text-align:center;padding:6px}
 .layout-choice[aria-pressed=true]{border-color:var(--lime);background:#293832}
@@ -524,6 +524,16 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
 #process-confirm span{color:var(--white);font-weight:650}
 #process-discard:hover:not(:disabled){color:#ffb7ac;border-color:#fba19580}
 @media(prefers-reduced-motion:reduce){.process-found-card{animation:none}}
+.timeline-grip{min-width:24px;min-height:30px}.timeline-span.other-cut{background:#c6f43255;height:4px;top:auto;bottom:0}.timeline-words{display:flex;gap:5px;overflow:auto;margin:4px 28px}.timeline-words button{white-space:nowrap;padding:3px 6px;min-height:24px}
+#camera-drawing{display:block;width:min(72vw,850px);max-height:68vh;object-fit:contain;touch-action:none;cursor:crosshair}#camera-picker{background:#15221d;color:#eefbd8;border:1px solid #c6f43266;border-radius:16px}#camera-picker::backdrop{background:#07100dcc;backdrop-filter:blur(8px)}
+.cut-info .cut-description{display:block;overflow:visible;-webkit-line-clamp:unset}.cut-reasons-line{color:#d7ff8b}.cut-selection-bar #configure-selected-cuts{min-width:0}.layout-choice .layout-glyph{min-height:45px}
+[data-tab][data-configured=true]::after{content:"";display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:#c6f432}
+#workspace[data-screen=results] .cut-selection-bar{position:sticky;bottom:0;z-index:5;background:#101a18ef}
+.layout-choice .layout-sample{width:100%;height:72px;object-fit:contain;border-radius:6px;background:#0c1613}
+#workspace.multi-config[data-screen=editor] .cut-card{grid-template-columns:84px minmax(0,1fr)}
+#workspace.multi-config[data-screen=editor] .cut-cover{width:84px}
+#workspace.multi-config[data-screen=editor] .cut-info h3{font-size:.8rem;line-height:1.25}
+.inspector .settings-tab,#workspace.multi-config[data-screen=editor] .inspector .settings-tab{grid-template-columns:repeat(5,minmax(0,1fr))}
 </style>
 </head>
 <body>
@@ -668,9 +678,6 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           </details>
         </div>
       </div>
-      <div class="cut-selection-bar" id="cut-selection-bar">
-        <output id="selected-cut-count">0 selecionados</output><button id="configure-selected-cuts" class="primary" disabled>Avançar (0 selecionados)</button>
-      </div>
       <div id="cut-filters" hidden aria-hidden="true"><select id="cut-sort"><option value="score">Nota</option><option value="short">Curto</option><option value="long">Longo</option></select><select id="cut-filter"><option value="active">Ativos</option><option value="review">Em revisão</option><option value="approved">Aprovados</option><option value="discarded">Descartados</option><option value="all">Todos</option></select></div>
       <select id="result-filter" hidden><option value="active:score">Ativos</option><option value="approved:score">Aprovados</option><option value="discarded:score">Descartados</option><option value="all:score">Todos</option></select>
       <p id="cut-status" class="cut-status" role="status"></p>
@@ -678,12 +685,15 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
       <progress id="auto-progress" max="1" hidden aria-label="Progresso da análise"></progress>
       <button id="cancel-auto" hidden>Cancelar análise</button>
       <div class="cut-list" id="cut-list" aria-label="Sugestões de corte"></div>
+      <div class="cut-selection-bar" id="cut-selection-bar">
+        <output id="selected-cut-count">0 selecionados</output><button id="configure-selected-cuts" class="primary" disabled>Avançar (0 selecionados)</button>
+      </div>
       <div class="result-actions"><button id="export-approved" class="primary result-batch" hidden><span data-icon="download"></span>Exportar todos aprovados</button><button id="queue-generated" class="ghost" hidden>Abrir fila</button></div>
     </aside>
     <aside class="panel read-panel" id="read-panel" aria-label="Transcrição">  <section class="transcript" aria-labelledby="transcript-title">
     <h2 id="transcript-title">Transcrição</h2>
     <div class="row transcript-controls">
-      <label>Idioma<select id="language" disabled><option value="pt">PT-BR</option><option value="auto">Detectar automaticamente</option></select></label>
+      <label>Idioma<select id="language" disabled><option value="pt">PT-BR</option></select></label>
       <button id="transcribe" class="compact" disabled>Transcrever</button>
     </div>
     <p id="speech-meta" class="transcript-meta" hidden></p>
@@ -693,7 +703,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
     <div class="transcript-list" id="phrases" aria-label="Frases da transcrição" hidden></div>
   </section></aside>
   <div class="panel viewer">
-    <div class="viewer-toolbar"><div><small id="viewer-label">Prévia</small><h2 id="viewer-title"></h2></div><div class="viewer-utilities"><button id="preview-hd" class="ghost" aria-pressed="false" title="Aumentar a resolução da composição da prévia">Prévia HD</button><button id="safe-toggle" class="ghost" aria-pressed="false">Zonas seguras</button><button id="edit-selected" class="ghost" hidden>Editar</button></div></div>
+    <div class="viewer-toolbar"><div><small id="viewer-label">Prévia</small><h2 id="viewer-title"></h2></div><div class="viewer-utilities"><small id="preview-source-resolution" hidden></small><button id="preview-hd" class="ghost" hidden aria-pressed="false" title="Aumentar a resolução da composição da prévia">Prévia HD</button><button id="safe-toggle" class="ghost" aria-pressed="false">Zonas seguras</button><button id="edit-selected" class="ghost" hidden>Editar</button></div></div>
     <div class="stage">
       <p id="empty">Importe um vídeo para ver a prévia.</p>
       <div class="frame" id="frame" hidden><video id="video" playsinline></video><div class="facecam-outline" id="facecam-outline" hidden title="Arraste para ajustar a região da câmera"><span>Cam detectada · arraste para ajustar</span></div><div class="safe-overlay" id="safe-overlay" aria-hidden="true" hidden></div><canvas class="layout-canvas" id="layout-canvas" aria-hidden="true" hidden></canvas><output id="preview-diagnostics" class="preview-diagnostics" hidden></output><img class="watermark-preview" id="brand-preview-logo" alt="" hidden><div class="brand-preview-progress" id="brand-preview-progress" aria-hidden="true" hidden></div><button type="button" class="live-caption" id="live-caption" aria-label="Editar legenda exibida" title="Clique para editar a frase" hidden><span id="caption-text"></span></button><form class="caption-edit-overlay" id="caption-edit" hidden><label for="caption-edit-text">Editar frase</label><textarea id="caption-edit-text" required maxlength="4000"></textarea><small id="caption-edit-error" role="status"></small><div class="row"><button id="caption-edit-cancel" type="button">Cancelar</button><button id="caption-edit-save" type="submit">Salvar</button></div></form></div>
@@ -712,7 +722,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
   <aside class="panel inspector">
     <nav class="settings-tab" aria-label="Painéis do editor">
       <span class="tab-indicator" aria-hidden="true"></span><button data-tab="corte" aria-pressed="true">Corte</button><button data-tab="layout" aria-pressed="false">Layout</button><button data-tab="fundo" aria-pressed="false">Fundo</button><button data-tab="legenda" aria-pressed="false">Legenda</button>
-      <button data-tab="audio" aria-pressed="false">Música e áudio</button><button data-tab="exportacao" aria-pressed="false">Exportar</button>
+      <button data-tab="audio" aria-pressed="false">Música e áudio</button><button data-tab="exportacao" aria-pressed="false" hidden>Exportar</button>
     </nav>
     <div id="selected-config-list" hidden aria-label="Cortes selecionados para configurar"></div>
     <video id="broll-video" muted playsinline hidden></video><video id="gameplay-video" muted playsinline loop preload="auto" hidden></video>
@@ -728,7 +738,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
       <div role="group" aria-label="Enquadramento">
         <label>Enquadramento</label>
         <div class="layout-options">
-          <button class="layout-choice" data-layout="custom" aria-pressed="false"><span data-icon="columns"></span>Meu estilo</button>
+          <button class="layout-choice" data-layout="custom" aria-pressed="false"><span class="layout-glyph gameplay" aria-hidden="true"><i></i><i></i></span>Meu estilo</button>
           <button class="layout-choice" data-layout="auto" aria-pressed="false" disabled><span class="layout-glyph gameplay" aria-hidden="true"><i></i><i></i></span>Auto streamer</button>
           <button class="layout-choice" data-layout="center" aria-pressed="true" disabled><span class="layout-glyph center" aria-hidden="true"><i></i></span>Centralizado</button>
           <button class="layout-choice" data-layout="follow" aria-pressed="false" disabled><span class="layout-glyph follow" aria-hidden="true"><i></i></span>Seguir falante</button>
@@ -736,7 +746,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <button class="layout-choice" data-layout="gameplay" aria-pressed="false" disabled><span class="layout-glyph gameplay" aria-hidden="true"><i></i><i></i></span>Vídeo + gameplay</button>
           <button class="layout-choice" data-layout="blur" aria-pressed="false" disabled><span class="layout-glyph blur" aria-hidden="true"><i></i></span>Fundo desfocado</button>
         </div>
-        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><p id="facecam-status" class="facecam-status" role="status" hidden></p>
+        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><button id="mark-camera" type="button" class="ghost">Marcar câmera</button><dialog id="camera-picker"><p>Desenhe um retângulo sobre a câmera.</p><canvas id="camera-drawing"></canvas><form method="dialog"><button>Cancelar</button><button id="save-camera" value="save" disabled>Salvar câmera</button></form></dialog><p id="facecam-status" class="facecam-status" role="status" hidden></p>
         <progress id="tracking-progress" max="1" hidden aria-label="Análise de rostos"></progress>
         <details id="broll-editor"><summary>B-roll do corte</summary>
           <label class="check-label"><input type="checkbox" id="broll-on" checked>Trocar de plano automaticamente (a cada 5–8 s)</label>
@@ -755,7 +765,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <div id="broll-library-list"></div>
         </details>
         <div class="effect-values" id="seam-settings" hidden>
-          <label>Suavidade da divisa <output id="seam-soft-value">70 px</output><input id="seam-soft" type="range" min="0" max="120" value="70"></label>
+          <label>Suavidade da divisa <output id="seam-soft-value">120 px</output><input id="seam-soft" type="range" min="0" max="120" value="120"></label>
           <label>Proporção superior <output id="seam-ratio-value">50%</output><input id="seam-ratio" type="range" min="25" max="75" value="50"></label>
         </div>
         <div class="gameplay-picker" id="gameplay-picker" hidden>
@@ -767,7 +777,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
         <button id="test-background" class="ghost" type="button" hidden>Testar vídeo de fundo · 5 s</button>
         <p id="test-background-status" class="help" role="status" hidden></p>
       </div>
-      <div class="effect-settings"><label class="check-label"><input id="auto-zoom" type="checkbox" disabled>Zoom em picos de intensidade</label></div>
+      <div class="effect-settings"><label class="check-label"><input id="auto-zoom" type="checkbox" disabled>Zoom em picos de intensidade</label><span tabindex="0" title="Aproxima a imagem momentaneamente nos picos de energia do áudio." aria-label="Ajuda sobre zoom">ⓘ</span><label>Intensidade (%)<input id="zoom-intensity" type="range" min="1" max="30" value="13"></label></div>
     </div>
     <div data-tab-panel="fundo" id="background-config-panel" hidden>
       <label>Fonte do fundo<select id="background-mode"><option value="automatico">Automático · biblioteca por assunto</option><option value="biblioteca">Biblioteca</option><option value="upload">Enviar vídeo</option><option value="link">Adicionar por link</option></select></label>
@@ -880,7 +890,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <button id="open-batch" hidden>Abrir pasta do lote</button>
         </div>
       </details>
-      <div class="selection-footer" id="selection-footer" hidden>
+      <div class="selection-footer" id="selection-footer" hidden><button id="copy-cut-style" class="ghost">Aplicar estilo aos selecionados</button>
         <button id="export-selected-cuts" class="primary" type="button">Exportar selecionados</button>
       </div>
     </div>
@@ -897,9 +907,9 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
     <button id="grip-end" class="timeline-grip" role="slider" aria-label="Fim do corte" aria-orientation="horizontal" hidden></button>
   </div>
   <div class="timeline-scale" aria-hidden="true"><span id="timeline-left">00:00</span><span id="timeline-middle">00:00</span><span id="timeline-right">00:00</span></div>
-  <div class="timeline-bottom">
+  <div id="timeline-words" class="timeline-words" aria-label="Palavras na timeline"></div><div class="timeline-bottom">
     <p id="timeline-status" class="help" role="status">Importe um vídeo para ver a onda.</p>
-    <p id="timeline-edits" class="help" role="status"></p>
+    <p id="timeline-edits" class="help" role="status"></p><button id="undo-silence" class="ghost" hidden>Desfazer remoção de silêncio</button>
   </div>
   
 </section>
@@ -937,11 +947,12 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
     </details>
     <div class="studio-fields">
       <label class="wide">Pasta de saída<div class="row"><input id="settings-output" placeholder="Usar pasta padrão"><button type="button" class="compact" id="pick-output">Escolher</button></div></label>
-      <label>Idioma padrão<select id="settings-language"><option value="pt">PT-BR</option><option value="auto">Detectar automaticamente</option></select></label>
+      <label>Idioma padrão<select id="settings-language"><option value="pt">PT-BR</option></select></label>
       <label>Qualidade<select id="settings-quality"><option value="fast">Rápido</option><option value="balanced">Alta</option><option value="high">Máxima</option></select></label>
       <label class="check-label wide" title="Reduz efeitos de vidro e pausa as luzes de fundo."><input id="settings-light-mode" type="checkbox">Modo leve</label>
       <label>Tema<select id="settings-theme"><option value="dark">Escuro</option><option value="light">Claro</option></select></label>
       <label>Encoder padrão<select id="settings-encoder"><option value="auto">Automático</option><option value="cpu">CPU · x264</option><option value="nvenc">GPU · NVENC</option></select></label>
+      <label>Vocabulário da transcrição<textarea id="whisper-terms" maxlength="1200" rows="3"></textarea></label><button id="save-whisper-terms" type="button" class="ghost">Salvar vocabulário</button>
       <label>Enquadramento automático<select id="settings-focus"><option value="auto">Detectar facecam</option><option value="follow">Acompanhar falante</option><option value="split">Tela dividida</option></select></label>
       <label class="check-label wide"><input id="settings-normalize" type="checkbox" checked>Normalizar áudio para −14 LUFS</label>
       <details class="wide"><summary>Automações</summary><div class="automation-grid" id="automation-fields"></div></details>
@@ -1063,6 +1074,18 @@ function useVideo(data) {
   ready = false;
   recoveringPreview = false;
   previewUsesProxy = false;
+  const hasResolution = data.width > 0 && data.height > 0;
+  const isHd = hasResolution && Math.min(data.width, data.height) >= 720;
+  previewHd = false;
+  el('preview-hd').hidden = !isHd;
+  el('preview-hd').setAttribute('aria-pressed', 'false');
+  const resolution = el('preview-source-resolution');
+  resolution.hidden = !hasResolution || isHd;
+  resolution.textContent = hasResolution ? data.width + ' × ' + data.height : '';
+  resolution.title = 'Fonte abaixo de 720p. O corte pode ficar menos nítido.';
+  if (hasResolution && !isHd) {
+    toast('Fonte em ' + resolution.textContent + ' (abaixo de 720p). O corte pode ficar menos nítido.');
+  }
   endPreview = undefined;
   el('player').hidden = el('frame').hidden = true;
   el('empty').hidden = false;
@@ -1164,7 +1187,7 @@ function cut() {
 }
 function outputOptions() {
   return {video:current.id, format:el('format').value, editing:editOptions(),
-    layout: activeLayout, seam_ratio:numeric('seam-ratio'), seam_softness:numeric('seam-soft'), gameplay: ['gameplay','custom'].includes(activeLayout) ? gameplaySource?.id ?? null : null,
+    layout: activeLayout, seam_ratio:numeric('seam-ratio'), seam_softness:numeric('seam-soft'), gameplay: ['gameplay','custom','auto'].includes(activeLayout) ? gameplaySource?.id ?? null : null,
     facecam:activeLayout==='auto'?(manualFacecam||faceTrack?.facecam||null):null,
     broll:plannedBroll(selectedClip), background_audio:el('background-audio').checked, background_volume:numeric('background-volume'),
     caption:captionOptions(),preset:el('export-preset').value || null,brand:brandForClip(selectedClip),export_options:exportOptions()};
@@ -1462,9 +1485,11 @@ function openPanel(name) {
   document.querySelectorAll('[data-tab-panel]').forEach(panel => {
     panel.hidden = panel.dataset.tabPanel !== name;
   });
-  const tabIndex = [...document.querySelectorAll('[data-tab]')].findIndex(button=>button.dataset.tab===name);
+  document.querySelector('.tab-indicator').hidden=name==='exportacao';
+  const tabIndex = [...document.querySelectorAll('[data-tab]:not([hidden])')].findIndex(button=>button.dataset.tab===name);
   document.querySelector('.settings-tab').style.setProperty('--tab-index', String(Math.max(0,tabIndex)));
   if (name === 'exportacao') updateExportRange();
+  if (name === 'layout') refreshLayoutSamples();
 }
 for (const button of document.querySelectorAll('[data-tab]')) {
   button.onclick = () => openPanel(button.dataset.tab);
@@ -1536,7 +1561,7 @@ el('format').addEventListener('change', updateExportRange);
 
 function chooseClip(clip, panel, play = false) {
   if (busy) return;
-  if(selectedClip!==clip)manualFacecam=undefined;
+  if(selectedClip!==clip)manualFacecam=loadCamera();
   selectedClip = clip;
   refreshMusicControls();
   rankBrollForClip(clip);
@@ -1550,6 +1575,7 @@ function chooseClip(clip, panel, play = false) {
   refreshEditingSoon();
   if (ready) video.currentTime = clip.start;
   if (panel) openPanel(panel);
+  else if (document.querySelector('[data-tab="layout"][aria-pressed="true"]')) refreshLayoutSamples();
   updateExportRange();
   renderClips();
   updateViewerLabels();
@@ -1577,7 +1603,11 @@ function clipCard(clip) {
   if(clip===selectedClip)card.setAttribute('aria-current','true');
   const cover=element('div','cut-cover');
   const image=document.createElement('img');image.alt='';image.loading=clip===selectedClip?'eager':'lazy';
-  const query=new URLSearchParams({time:clip.start+(clip.end-clip.start)/2,end:clip.end,portrait:true,layout:activeLayout});
+  const query=new URLSearchParams({time:clip.start,end:clip.end,portrait:true,layout:activeLayout});
+  const camera=activeLayout==='auto'&&(manualFacecam||faceTrack?.facecam);
+  if(camera) query.set('facecam',camera.join(','));
+  if(gameplaySource) query.set('gameplay',gameplaySource.id);
+  query.set('seam_ratio',numeric('seam-ratio'));query.set('seam_softness',numeric('seam-soft'));
   if(clip===selectedClip&&faceTrack)query.set('tracking',String(layoutRevision));
   image.src='/api/miniatura/'+current.id+'?'+query;image.onerror=()=>{image.dataset.failed='true';image.hidden=true;};
   const overlay=element('div','cut-overlay');
@@ -1637,12 +1667,13 @@ function updateClipMiniPlayers(){
 function updateSelectedCutBar() {
   const count=selectedCutIds.size;
   el('selected-cut-count').textContent=count+' corte'+(count===1?' selecionado':'s selecionados');
-  el('configure-selected-cuts').textContent='Avançar ('+count+' selecionados)';
+  el('configure-selected-cuts').textContent='Avançar ('+count+(count===1?' selecionado)':' selecionados)');
   el('cut-count-total').textContent=clips.length+' corte'+(clips.length===1?'':'s');
   el('configure-selected-cuts').disabled=!count || !!busy;
   el('selection-footer').hidden=!selectedCutsForConfig.length;
   el('selected-config-list').hidden=!selectedCutsForConfig.length;
   if (selectedCutsForConfig.length) {
+    el('copy-cut-style').hidden=!selectedClip;
     const list=el('selected-config-list');
     list.replaceChildren(...selectedCutsForConfig.map(clip=>{
       const button=action(clip.title,()=>chooseClip(clip,null));
@@ -1777,7 +1808,7 @@ function editOptions() {
     silence: el('remove-silence').checked, silence_min: numeric('silence-min'), silence_db: numeric('silence-db'),
     fillers: el('remove-fillers').checked && !!transcript?.id, filler_gap: numeric('filler-gap'),
     transcript: transcript?.id ?? null, normalize: el('normalize-audio').checked,
-    denoise: el('denoise-audio').checked, denoise_strength: numeric('denoise-strength'), zoom: el('auto-zoom').checked
+    denoise: el('denoise-audio').checked, denoise_strength: numeric('denoise-strength'), zoom: el('auto-zoom').checked, zoom_intensity:numeric('zoom-intensity')
   };
 }
 function updateTimelineControls() {
@@ -1853,6 +1884,16 @@ function paintTimeline() {
     span.style.width = ((right-left)*100) + '%';
     spans.append(span);
   };
+  for(const clip of clips) if(clip!==selectedClip) addSpan(clip.start,clip.end,'other-cut');
+  const words=el('timeline-words');
+  const visibleWords=(transcript?.segments??[]).flatMap(segment=>segment.words??[])
+    .filter(word=>word.end>Math.max(audioWindow[0],video.currentTime-8)
+      && word.start<Math.min(audioWindow[1],video.currentTime+8));
+  const wordKey=visibleWords.map(word=>word.start+':'+word.text).join('|');
+  if(words.dataset.key!==wordKey){
+    words.dataset.key=wordKey;
+    words.replaceChildren(...visibleWords.map(word=>action(word.text.trim(),()=>{video.currentTime=word.start;})));
+  }
   addSpan(el('start').valueAsNumber,el('end').valueAsNumber,'selection');
   for (const span of edition?.removed ?? []) addSpan(span.start,span.end,'removed');
   for (const span of edition?.zooms ?? []) addSpan(span.start,span.end,'zoom');
@@ -1913,6 +1954,7 @@ function refreshEditingSoon() {
   el('layout-canvas').classList.remove('punch');
   paintTimeline();
   const options = editOptions();
+  el('undo-silence').hidden=true;
   if (!options.silence && !options.fillers && !options.zoom && !options.normalize && !options.denoise) {
     el('timeline-edits').textContent = '';
     return;
@@ -1938,8 +1980,9 @@ function refreshEditingSoon() {
           const zooms = edition.zooms.length;
           const facts = [];
           if (options.silence || options.fillers) {
-            facts.push(removed ? removed + (removed === 1 ? ' remoção' : ' remoções') +
-              ' · ' + Math.max(0,end-start-edition.duration).toFixed(2) + ' s a menos' : 'Nenhum trecho a remover');
+            facts.push(removed ? (options.fillers ? 'Trechos removidos' : 'Silêncio removido') + ': ' +
+              Math.max(0,end-start-edition.duration).toLocaleString('pt-BR',{maximumFractionDigits:2}) + ' s' : 'Nenhum trecho a remover');
+            el('undo-silence').hidden=!(removed && options.silence);
           }
           if (options.zoom) facts.push(zooms ? zooms + (zooms === 1 ? ' zoom' : ' zooms') : 'Nenhum pico para zoom');
           if (options.normalize || options.denoise) facts.push('Tratamento de áudio ao exportar');
@@ -1966,6 +2009,7 @@ function updateTimelinePlayback() {
   moveNeedle();
   const time = video.currentTime;
   updateBrandPreview();
+  el('frame').style.setProperty('--punch-scale',1+numeric('zoom-intensity')/100);
   const punch = !!edition?.zooms.some(span => time >= span.start && time < span.end);
   video.classList.toggle('punch', punch);
   el('layout-canvas').classList.toggle('punch', punch);
@@ -2089,6 +2133,30 @@ function layoutStatus(message, error = false) {
   el('layout-note').classList.toggle('error', error);
   el('layout-note').classList.toggle('auto-layout-note', activeLayout === 'auto');
 }
+function refreshLayoutSamples(){
+  if(!current || !selectedClip)return;
+  const time=(selectedClip.start+selectedClip.end)/2;
+  for(const button of document.querySelectorAll('.layout-choice[data-layout]')){
+    const layout=button.dataset.layout;
+    const query=new URLSearchParams({time,portrait:true,layout,
+      seam_ratio:numeric('seam-ratio'),seam_softness:numeric('seam-soft')});
+    if(layout==='auto' && (manualFacecam || faceTrack?.facecam)){
+      query.set('facecam',(manualFacecam||faceTrack.facecam).join(','));
+    }
+    if(gameplaySource)query.set('gameplay',gameplaySource.id);
+    let image=button.querySelector('img');
+    if(!image){
+      image=document.createElement('img');
+      image.className='layout-sample';image.alt='';image.loading='lazy';
+      const icon=button.firstElementChild;
+      image.onload=()=>{icon.hidden=true;image.hidden=false;};
+      image.onerror=()=>{icon.hidden=false;image.hidden=true;};
+      button.prepend(image);
+    }
+    const src='/api/miniatura/'+current.id+'?'+query;
+    if(image.getAttribute('src')!==src)image.src=src;
+  }
+}
 function updateLayoutControls() {
   for (const button of document.querySelectorAll('[data-layout]')) {
     button.disabled = !current || !!busy;
@@ -2096,7 +2164,7 @@ function updateLayoutControls() {
   }
   el('gameplay-picker').hidden = !['gameplay','custom'].includes(activeLayout);
   el('seam-settings').hidden = activeLayout !== 'custom';
-  el('broll-editor').hidden = activeLayout !== 'custom';
+  el('broll-editor').hidden = !['custom','auto'].includes(activeLayout);
   el('choose-gameplay').disabled = !!busy;
   el('clear-gameplay').disabled = !!busy;
   el('clear-gameplay').hidden = !gameplaySource;
@@ -2111,9 +2179,11 @@ function clearGameplay() {
 function resetLayout() {
   layoutRevision++;
   clearTimeout(layoutTimer);
-  activeLayout = 'center';
+  activeLayout = 'auto';
+  el('seam-soft').value=120;
+  updateSeam();
   faceTrack = undefined;
-  manualFacecam=undefined;
+  manualFacecam=loadCamera();
   el('facecam-status').hidden=true;
   el('facecam-outline').hidden=true;
   clearGameplay();
@@ -2130,13 +2200,20 @@ function scheduleTracking() {
   el('facecam-status').hidden=activeLayout!=='auto';
   el('facecam-outline').hidden=true;
   if (!current || !['follow','split','auto','custom'].includes(activeLayout)) return;
+  if(activeLayout==='auto' && manualFacecam){
+    el('facecam-status').hidden=false;
+    el('facecam-status').dataset.found='true';
+    el('facecam-status').textContent='Usando câmera marcada.';
+    drawLayout();
+    return;
+  }
   if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
   const start = el('start').valueAsNumber;
   const end = el('end').valueAsNumber;
   if (!(start >= 0 && end > start && end <= current.duration)) return;
   if (end-start > 300) {
     layoutStatus('Marque um trecho de até 5 minutos para analisar os rostos.');
-    if(activeLayout==='auto'){activeLayout='blur';el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada neste trecho longo · usando Fundo desfocado.';updateLayoutControls();}
+    if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada neste trecho longo · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();}
     return;
   }
   el('tracking-progress').hidden = false;
@@ -2158,11 +2235,10 @@ function scheduleTracking() {
             const found=!!manualFacecam;
             el('facecam-status').hidden=false;
             el('facecam-status').dataset.found=String(found);
-            el('facecam-status').textContent=found?'Cam detectada · arraste o retângulo na prévia para ajustar.':'Cam não encontrada · usando Fundo desfocado.';
-            if(!found){activeLayout='blur';updateLayoutControls();}
+            el('facecam-status').textContent=found?'Cam detectada · arraste o retângulo na prévia para ajustar.':'Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';
             const description=found?'Auto streamer: webcam acima e jogo abaixo.':'Sem webcam estável nos cantos.';
             const shortSide = Math.min(current.width, current.height);
-            const soft = found ? shortSide * faceTrack.facecam[2] < 960 : shortSide < 1440;
+            const soft = found ? shortSide * manualFacecam[2] < 960 : shortSide < 1440;
             layoutStatus(description + (soft ? ' A fonte pode ficar suave ao ampliar.' : ''));
             if (soft && found) toast('A facecam ocupa poucos pixels na fonte e pode ficar suave.');
             applyCaptionStyle();refreshCaptionCues();
@@ -2180,7 +2256,7 @@ function scheduleTracking() {
       }
     } catch (error) {
       if (revision === layoutRevision) {
-        if(activeLayout==='auto'){activeLayout='blur';el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada · usando Fundo desfocado.';updateLayoutControls();drawLayout();}
+        if(activeLayout==='auto'){el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';updateLayoutControls();drawLayout();}
         layoutStatus(error.message, true);
         el('tracking-progress').hidden = true;
       }
@@ -2190,9 +2266,9 @@ function scheduleTracking() {
 function chooseLayout(layout) {
   const changedSeam = (activeLayout === 'custom') !== (layout === 'custom');
   activeLayout = layout;
-  if(layout==='auto'){manualFacecam=undefined;el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
+  if(layout==='auto'){manualFacecam=loadCamera();el('facecam-status').hidden=false;el('facecam-status').dataset.found='false';el('facecam-status').textContent='Procurando uma câmera nos cantos do vídeo…';}
   if (changedSeam) {
-    if (layout==='custom' && selectedClip) rankBrollForClip(selectedClip);
+    if (['custom','auto'].includes(layout) && selectedClip) rankBrollForClip(selectedClip);
     if (layout === 'custom' && captionStyle && !captionStyle.seam) {
       captionStyle = {...captionStyle, seam:true, font:'Montserrat', bold:true, outline:8, outline_color:'#000000', highlight:'#fff044'};
     }
@@ -2402,7 +2478,7 @@ function drawLayout() {
   } else if (layout === 'streamer') {
     const [x,y,cw,ch]=detectedFacecam;
     const seamRatio=numeric('seam-ratio')||50;
-    const softness=numeric('seam-soft')||70;
+    const softness=numeric('seam-soft');
     const division=Math.round(h*seamRatio/100);
     const span=Math.max(0,Math.round(softness*h/1920));
     const lower=Math.max(0,division-Math.floor(span/2));
@@ -2416,7 +2492,12 @@ function drawLayout() {
     layer.drawImage(video,sx+(sw-cropW)/2,sy+(sh-cropH)/2,cropW,cropH,0,0,w,upper);
     if(upper>lower){layer.globalCompositeOperation='destination-in';prepareSeamMask(w,lower,upper);layer.drawImage(seamMaskLayer,0,0);layer.globalCompositeOperation='source-over';}
     const gameCenter=x>.5?.25:.75;
-    previewCover(ctx,video,0,lower,w,h-lower,gameCenter,.5,.5);
+    if (!drawBroll(ctx,lower,w,h-lower)) {
+      if (gameplaySource && gameplayVideo.readyState>=2) {
+        synchronizeGameplay();
+        previewCover(ctx,gameplayVideo,0,lower,w,h-lower);
+      } else previewCover(ctx,video,0,lower,w,h-lower,gameCenter,.5,.5);
+    }
     ctx.drawImage(seamLayer,0,0);
   } else if (layout === 'follow') {
     previewCover(ctx,video,0,0,w,h,at[0],at[1],.40);
@@ -2441,6 +2522,85 @@ function drawLayout() {
   }
   updateGameplayDiagnostics(performance.now());
 }
+function cameraKeys(){
+  if(!current) return [];
+  return ['hookcut-camera-video:'+ (current.source_url||current.id),
+    ...(current.channel ? ['hookcut-camera-channel:'+JSON.stringify([current.platform,current.channel])] : [])];
+}
+function loadCamera(){
+  for(const key of cameraKeys()){
+    try {
+      const rect=JSON.parse(localStorage.getItem(key));
+      if(Array.isArray(rect) && rect.length===4) return rect;
+    } catch {}
+  }
+}
+const cameraPicker=el('camera-picker');
+const cameraDrawing=el('camera-drawing');
+let cameraOrigin,cameraRegion;
+function cameraPoint(event){
+  const box=cameraDrawing.getBoundingClientRect();
+  return [Math.min(1,Math.max(0,(event.clientX-box.left)/box.width)),
+          Math.min(1,Math.max(0,(event.clientY-box.top)/box.height))];
+}
+function paintCamera(){
+  const ctx=cameraDrawing.getContext('2d');
+  const {width,height}=cameraDrawing;
+  ctx.drawImage(video,0,0,width,height);
+  if(cameraRegion){
+    const [x,y,w,h]=cameraRegion;
+    ctx.strokeStyle='#c6f432';ctx.lineWidth=3;
+    ctx.strokeRect(x*width,y*height,w*width,h*height);
+  }
+}
+el('mark-camera').onclick=()=>{
+  if(video.readyState<2){toast('Aguarde o vídeo carregar.');return;}
+  video.pause();
+  cameraDrawing.width=Math.min(850,video.videoWidth);
+  cameraDrawing.height=Math.round(cameraDrawing.width*video.videoHeight/video.videoWidth);
+  cameraRegion=loadCamera();
+  el('save-camera').disabled=!cameraRegion;
+  cameraPicker.showModal();
+  paintCamera();
+};
+cameraDrawing.onpointerdown=event=>{
+  cameraOrigin=cameraPoint(event);
+  cameraDrawing.setPointerCapture(event.pointerId);
+};
+cameraDrawing.onpointermove=event=>{
+  if(!cameraOrigin)return;
+  const [x,y]=cameraPoint(event),[a,b]=cameraOrigin;
+  cameraRegion=[Math.min(x,a),Math.min(y,b),Math.abs(x-a),Math.abs(y-b)];
+  el('save-camera').disabled=cameraRegion[2]<.02||cameraRegion[3]<.02;
+  paintCamera();
+};
+cameraDrawing.onpointerup=cameraDrawing.onpointercancel=()=>{cameraOrigin=undefined;};
+cameraPicker.onclose=()=>{
+  if(cameraPicker.returnValue!=='save'||!cameraRegion)return;
+  cameraPicker.returnValue='';
+  try { for(const key of cameraKeys())localStorage.setItem(key,JSON.stringify(cameraRegion)); }
+  catch { toast('Não consegui salvar a posição para os próximos vídeos.',true); }
+  chooseLayout('auto');
+  manualFacecam=[...cameraRegion];
+  drawLayout();refreshCaptionCues();renderClips();scheduleProjectSave();
+};
+el('undo-silence').onclick=()=>{
+  el('remove-silence').checked=false;
+  el('remove-silence').dispatchEvent(new Event('change'));
+};
+el('save-whisper-terms').onclick=async()=>{
+  try {
+    await api('termos-whisper',{text:el('whisper-terms').value});
+    toast('Vocabulário salvo para as próximas transcrições.');
+  } catch(error){toast(error.message,true);}
+};
+el('zoom-intensity').onchange=()=>el('auto-zoom').dispatchEvent(new Event('change'));
+for(const panel of document.querySelectorAll('[data-tab-panel]')){
+  panel.addEventListener('change',()=>{
+    const tab=document.querySelector('[data-tab="'+panel.dataset.tabPanel+'"]');
+    if(tab)tab.dataset.configured='true';
+  });
+}
 let facecamDrag;
 el('facecam-outline').addEventListener('pointerdown',event=>{
   if(activeLayout!=='auto'||!(manualFacecam||faceTrack?.facecam))return;
@@ -2453,7 +2613,7 @@ el('facecam-outline').addEventListener('pointermove',event=>{
   const [x,y,w,h]=facecamDrag.face;
   manualFacecam=[Math.max(0,Math.min(1-w,x+(event.clientX-facecamDrag.x)/facecamDrag.width)),
     Math.max(0,Math.min(1-h,y+(event.clientY-facecamDrag.y)/facecamDrag.height)),w,h];
-  faceTrack.facecam=[...manualFacecam];drawLayout();applyCaptionStyle();
+  if(faceTrack)faceTrack.facecam=[...manualFacecam];drawLayout();applyCaptionStyle();
 });
 const stopFacecamDrag=()=>{if(!facecamDrag)return;facecamDrag=undefined;scheduleProjectSave();refreshCaptionCues();renderClips();};
 el('facecam-outline').addEventListener('pointerup',stopFacecamDrag);
@@ -3102,9 +3262,9 @@ async function openProject(token) {
     el('background-volume').value=state.background_volume ?? 15;
     el('background-volume-value').value=el('background-volume').value+'%';
     el('seam-ratio').value=state.seamRatio ?? 50;
-    el('seam-soft').value=state.seamSoftness ?? 70;
+    el('seam-soft').value=state.seamSoftness ?? 120;
     chooseLayout(state.layout || 'center');
-    manualFacecam=Array.isArray(state.facecam)&&state.facecam.length===4?[...state.facecam]:undefined;
+    manualFacecam=Array.isArray(state.facecam)&&state.facecam.length===4?[...state.facecam]:loadCamera();
     updateSeam();
     frameSize();
     paintTimeline();
@@ -3976,6 +4136,7 @@ function automationOn(name) {
 function syncAutomationSettings() {
   el('settings-encoder').querySelector('option[value=nvenc]').disabled=!studioSettings.has_nvenc;
   el('settings-encoder').value=studioSettings.encoder || 'auto';
+  api('termos-whisper').then(result=>{el('whisper-terms').value=result.text;}).catch(()=>{});
   el('settings-focus').value=studioSettings.focus_mode || 'auto';
   el('settings-cookies').value=studioSettings.browser_cookies || '';
   el('settings-mood').value=studioSettings.mood_mode || 'local';
@@ -4224,6 +4385,13 @@ function brandForClip(clip) {
   return {...existing,music:music.on ? music.track : null,music_db:music.db,music_start:music.start,
     music_fade:music.fade,music_loop:music.loop,music_duck:music.duck};
 }
+el('copy-cut-style').onclick=()=>{
+  if(!selectedClip || !selectedCutsForConfig.length)return;
+  const music={...musicSettings(selectedClip),auto:false};
+  for(const clip of selectedCutsForConfig)clip.music={...music};
+  refreshMusicControls();scheduleProjectSave();
+  toast('Layout, legenda e música aplicados aos cortes selecionados.');
+};
 function refreshMusicControls() {
   const music = musicSettings(selectedClip);
   const choices = musicChoices(selectedClip);
@@ -4408,7 +4576,7 @@ function brollMatches(text) {
   }).flatMap(asset=>asset.scenes.map(scene=>({...scene,id:asset.id})));
 }
 function plannedBroll(clip) {
-  if (activeLayout!=='custom' || !clip || clip.brollOn===false || !brollAssets.length) return [];
+  if (!['custom','auto'].includes(activeLayout) || !clip || clip.brollOn===false || !brollAssets.length) return [];
   if (clip.broll?.length) return clip.broll;
   const key=[clip.id,clip.start,clip.end,clip.title,brollAssets.length,transcript?.id,studioSettings.semantic_broll].join('|');
   if (lastBrollPlan?.key===key) return lastBrollPlan.rows;

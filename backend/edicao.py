@@ -156,6 +156,7 @@ def edit_plan(levels, segments, start, end, options):
         removed, kept = [], [(start, end)]
     return {
         "removed": removed, "kept": kept, "has_audio": bool(levels),
+        "zoom_intensity": options.zoom_intensity,
         "zooms": zoom_ranges(levels, kept) if options.zoom else [],
         "duration": sum(right - left for left, right in kept),
     }
@@ -203,7 +204,7 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
                     windows.append(f"between(on/{rate},{lo:.5f},{hi:.5f})")
             clock += right - left
         width, height = size
-        zoom = (f",fps={rate},zoompan=z='1+0.13*min(1,{' + '.join(windows)})'"
+        zoom = (f",fps={rate},zoompan=z='1+{plan.get('zoom_intensity',13)/100:.2f}*min(1,{' + '.join(windows)})'"
                 f":x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={rate}")
     if broll:
         width, height = size
@@ -598,12 +599,20 @@ def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, ga
         top_end=top+overlap//2
         lower=height-top_start
         game_x=".25" if x>.5 else ".75"
+        game_source = "[game]"
+        camera_source = "[camera]"
+        if gameplay:
+            camera_source = f"[{label}]"
+            game_source = ("[brollv]" if gameplay_input == "brollv" else
+                           f"[{gameplay_input}:v]trim=duration={clip_duration:.6f},setpts=PTS-STARTPTS,fps={rate},")
+            game_x = ".5"
+        else:
+            graph.append(f"[{label}]split=2[camera][game]")
         graph.extend([
-            f"[{label}]split=2[camera][game]",
-            f"[camera]crop=w='iw*{cam_width}':h='ih*{cam_height}':"
+            f"{camera_source}crop=w='iw*{cam_width}':h='ih*{cam_height}':"
             f"x='clip(iw*{x},0,iw-ow)':y='clip(ih*{y},0,ih-oh)',{cover(width,top_end)}"
             f",setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[streamtop]",
-            f"[game]{cover(width,lower,game_x)},"
+            f"{game_source}{cover(width,lower,game_x)},"
             f"setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[streamlower]",
             f"[streamlower]pad={width}:{height}:0:{top_start}[streambase]",
             f"[streamtop]format=yuva420p,geq=lum='lum(X,Y)':cb='cb(X,Y)':cr='cr(X,Y)':"

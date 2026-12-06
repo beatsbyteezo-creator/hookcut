@@ -16,19 +16,24 @@ TOOLS = Path(__file__).resolve().parent / "modelos" / "realesrgan"
 AUDIO_NORM = "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000"
 DISPLAY_SIZE = (1080, 1920)
 QUALITY_SPECS = {
-    "fast": {"label":"Rápido","crf":18,"cpu":"medium","gpu":"p5","cq":19,"rate":7.},
-    "balanced": {"label":"Alta","crf":17,"cpu":"medium","gpu":"p6","cq":17,"rate":10.},
-    "high": {"label":"Máxima","crf":16,"cpu":"slow","gpu":"p7","cq":16,"rate":14.},
+    "fast": {"label":"Rápido","crf":18,"cpu":"medium","gpu":"p5","cq":19,"rate":12.},
+    "balanced": {"label":"Alta","crf":17,"cpu":"medium","gpu":"p6","cq":17,"rate":16.},
+    "high": {"label":"Máxima","crf":16,"cpu":"slow","gpu":"p7","cq":16,"rate":20.},
 }
 
 
 def encoder_args(quality, encoder):
     spec = QUALITY_SPECS[quality]
+    rate = int(spec["rate"])
+    bitrate = f"{rate}M"
+    limits = ["-b:v", bitrate, "-minrate", bitrate, "-maxrate", bitrate,
+              "-bufsize", f"{2 * rate}M"]
     if encoder == "nvenc":
-        return ["-c:v","h264_nvenc","-preset",spec["gpu"],"-tune","hq","-rc","vbr",
-                "-cq",str(spec["cq"]),"-b:v","0","-rc-lookahead","20","-spatial-aq","1",
-                "-temporal-aq","1","-bf","3","-profile:v","high"]
-    return ["-c:v","libx264","-preset",spec["cpu"],"-crf",str(spec["crf"]),"-profile:v","high"]
+        return ["-c:v", "h264_nvenc", "-preset", spec["gpu"], "-tune", "hq",
+                "-rc", "cbr", *limits, "-rc-lookahead", "20", "-spatial-aq", "1",
+                "-temporal-aq", "1", "-bf", "3", "-profile:v", "high"]
+    return ["-c:v", "libx264", "-preset", spec["cpu"], *limits,
+            "-x264-params", "nal-hrd=cbr", "-profile:v", "high"]
 
 
 @lru_cache(maxsize=4)
