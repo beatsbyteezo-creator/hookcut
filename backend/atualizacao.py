@@ -29,8 +29,23 @@ class GitHubUpdater:
         except (OSError, ValueError, KeyError, TypeError):
             self.version = "0.1.0"
         self._lock = threading.Lock()
+        self._monitor_stop = threading.Event()
+        self._monitor_thread = None
+        self._visible = True
+        self._initial_check = True
+        self._pending_version = None
+        self._pending_from_previous_run = False
+        data_root = Path(os.environ.get("LOCALAPPDATA") or os.environ.get("APPDATA") or Path.home())
+        self._pending_path = data_root / "Hookcut" / "pending-update.json"
+        try:
+            pending = json.loads(self._pending_path.read_text("utf-8"))
+            if pending.get("currentVersion") == self.version:
+                self._pending_version = str(pending.get("version") or "") or None
+                self._pending_from_previous_run = bool(self._pending_version)
+        except (OSError, ValueError, TypeError):
+            pass
         self._state = {"status": "idle", "currentVersion": self.version, "version": None,
-                       "percent": 0, "notes": "", "message": ""}
+                       "percent": 0, "notes": "", "message": "", "required": False}
         self._release = None
 
     @staticmethod
@@ -61,13 +76,61 @@ class GitHubUpdater:
             self._state.update(status="checking", message="")
         threading.Thread(target=self._check, name="HookcutUpdateCheck", daemon=True).start()
 
-    def _check(self):
+    def set_visible(self, visible: bool):
+        with self._lock:
+            self._visible = bool(visible)
+
+    def start_monitoring(self, interval=600):
+        if self._monitor_thread and self._monitor_thread.is_alive():
+            return
+        self._monitor_stop.clear()
+        def monitor():
+            while not self._monitor_stop.wait(interval):
+                self._check(background=True)
+        self._monitor_thread = threading.Thread(target=monitor, name="HookcutUpdateMonitor", daemon=True)
+        self._monitor_thread.start()
+
+    def close(self):
+        self._monitor_stop.set()
+
+    def _save_pending(self, version, notes=""):
+        try:
+            self._pending_path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = self._pending_path.with_suffix(".tmp")
+            temporary.write_text(json.dumps({"currentVersion": self.version, "version": version,
+                                             "notes": notes}, ensure_ascii=False), "utf-8")
+            os.replace(temporary, self._pending_path)
+            self._pending_version = version
+        except OSError:
+            pass
+
+    def _clear_pending(self):
+        try:
+            self._pending_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        self._pending_version = None
+
+    def _check(self, background=False):
+        with self._lock:
+            if self._state["status"] in {"downloading", "installing", "ready"}:
+                return
+            if background and self._state["status"] == "checking":
+                return
+            previous_status = self._state["status"]
+            initial = self._initial_check
+            if not background and previous_status != "checking":
+                self._state.update(status="checking", message="")
         endpoint = f"https://api.github.com/repos/{self.owner}/{self.repository}/releases/latest"
         try:
             try:
                 release = json.loads(self._read(endpoint).decode("utf-8"))
                 if release.get("draft") or release.get("prerelease"):
-                    self._report(status="current")
+                    self._clear_pending()
+                    self._report(status="current", version=None, notes="", percent=0, required=False,
+                                 message="", detail="")
+                    self._initial_check = False
+                    self._pending_from_previous_run = False
                     return
                 version = str(release.get("tag_name", "")).lstrip("v")
                 assets = {item.get("name"): item for item in release.get("assets", [])}
@@ -102,25 +165,38 @@ class GitHubUpdater:
                                  "checksum": f"{base}/{package_name}.sha256", "size": 0,
                                  "filename": package_name}
             if self._version(version) <= self._version(self.version):
-                self._report(status="current", version=None, percent=0)
-            else:
-                self._report(status="available", version=version, notes=self._release["notes"], percent=0)
+                self._clear_pending()
+                self._report(status="current", version=None, notes="", percent=0, required=False,
+                             message="", detail="")
+                self._initial_check = False
+                self._pending_from_previous_run = False
+                return
+            required = bool(initial or (self._pending_from_previous_run and self._pending_version == version)
+                            or not self._visible)
+            self._save_pending(version, self._release["notes"])
+            next_status = "preparing" if previous_status == "preparing" else "available"
+            self._report(status=next_status, version=version, notes=self._release["notes"], percent=0,
+                         required=required, message="", detail="")
+            self._initial_check = False
+            self._pending_from_previous_run = False
         except Exception as error:
-            self._report(status="error", message="Não consegui verificar atualizações agora. Confira sua conexão e tente novamente.",
-                          detail=str(error)[:500])
+            if not background:
+                self._report(status="error", message="Não consegui verificar atualizações agora. Confira sua conexão e tente novamente.",
+                             detail=str(error)[:500])
 
     def start(self):
         with self._lock:
-            if self._state["status"] in {"downloading", "installing", "ready"}:
+            if self._state["status"] in {"preparing", "downloading", "installing", "ready"}:
                 return
+            self._state.update(status="preparing", percent=0, message="Conectando à release do Hookcut…")
             if not self._release:
-                self._state.update(status="checking", message="Verificando a versão mais recente…")
+                self._state.update(message="Verificando a versão mais recente…")
         threading.Thread(target=self._download_and_apply, name="HookcutUpdateInstall", daemon=True).start()
 
     def _download_and_apply(self):
         try:
             if not self._release:
-                self._check()
+                self._check(background=True)
             release = self._release
             if not release or self._version(release["version"]) <= self._version(self.version):
                 raise RuntimeError("Não há uma atualização nova disponível.")

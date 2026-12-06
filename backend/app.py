@@ -2202,7 +2202,8 @@ def main():
                 return True
             return False
 
-        def update_state(self):
+        def update_state(self, visible=True):
+            app_updater.set_visible(bool(visible))
             return app_updater.snapshot()
 
         def start_update(self):
@@ -2240,10 +2241,12 @@ def main():
     webview.create_window("Hookcut", f"http://{ALLOWED_HOST}", width=1180, height=900,
                           min_size=(420, 560), background_color="#13201d", js_api=Desktop())
     app_updater.check_async()
+    app_updater.start_monitoring()
     try:
         icon=RESOURCE_ROOT/"frontend"/"hookcut.ico"
         webview.start(gui="edgechromium",icon=str(icon) if icon.is_file() else None)
     finally:
+        app_updater.close()
         for job in tuple(jobs.values()):
             if job["kind"] in {"export", "background-test", "preview", "transcript", "suggestions", "editing", "waveform", "tracking", "srt", "batch", "auto-cuts", "download", "downloader-update", "install-visual"} and job["state"] == "running":
                 job["cancel"].set()

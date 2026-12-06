@@ -4947,12 +4947,21 @@ let updateDismissedFor='';
 let updatePolling=false;
 let updateAvailableVersion='';
 let updaterBusy=false;
-function updateDialogOpen(){const dialog=el('update-dialog');if(!dialog.open)dialog.showModal();}
+let updaterRestartTimer=null;
+let updaterRestarting=false;
+let updaterRestartFailed=false;
+function updateDialogOpen(required){
+  const dialog=el('update-dialog'),presentation=required?'required':'notice';
+  if(dialog.open&&dialog.dataset.presentation!==presentation)dialog.close();
+  dialog.dataset.presentation=presentation;
+  if(!dialog.open){if(required)dialog.showModal();else dialog.show();}
+}
 function renderUpdateState(state){
   if(!state)return;
   const dialog=el('update-dialog'),action=el('update-action'),fill=el('update-fill');
   const status=state.status,percent=Math.max(0,Math.min(100,Number(state.percent)||0));
-  if(status==='available' && updateDismissedFor!==state.version){
+  if(status==='available' && (state.required!==false || updateDismissedFor!==state.version)){
+    const required=state.required!==false;
     updaterBusy=false;
     updateAvailableVersion=state.version;
     el('update-title').textContent=`Hookcut ${state.version} está disponível`;
@@ -4960,21 +4969,22 @@ function renderUpdateState(state){
     el('update-detail').textContent=`Versão atual ${state.currentVersion} · nova versão ${state.version}`;
     el('update-percent').textContent='';fill.style.width='0%';
     el('update-notes').hidden=!state.notes;el('update-notes').textContent=state.notes||'';
-    action.textContent='Atualizar agora';action.disabled=false;action.dataset.mode='install';el('update-later').hidden=false;
-    updateDialogOpen();
-  }else if(status==='downloading'||status==='installing'){
+    action.textContent='Atualizar agora';action.disabled=false;action.dataset.mode='install';el('update-later').hidden=required;
+    updateDialogOpen(required);
+  }else if(status==='preparing'||status==='downloading'||status==='installing'){
     updaterBusy=true;
-    el('update-title').textContent=status==='downloading'?'Baixando atualização':'Aplicando atualização';
+    el('update-title').textContent=status==='preparing'?'Preparando atualização…':status==='downloading'?'Baixando atualização':'Aplicando atualização';
     el('update-message').textContent=state.message||'O Hookcut continua aberto enquanto prepara os arquivos.';
-    el('update-detail').textContent=status==='downloading'?'Download seguro do GitHub':'Verificando os arquivos da atualização';
-    el('update-percent').textContent=status==='downloading'?`${percent}%`:'…';fill.style.width=`${status==='downloading'?percent:100}%`;
+    el('update-detail').textContent=status==='downloading'?'Download seguro do GitHub':status==='preparing'?'Conectando à release do Hookcut':'Verificando os arquivos da atualização';
+    el('update-percent').textContent=status==='downloading'?`${percent}%`:'';fill.style.width=`${status==='downloading'?percent:status==='preparing'?0:100}%`;
     el('update-notes').hidden=true;action.textContent='Atualizando…';action.disabled=true;
-    el('update-later').hidden=true;updateDialogOpen();
+    el('update-later').hidden=true;updateDialogOpen(true);
   }else if(status==='ready'){
     updaterBusy=true;
-    el('update-title').textContent='Atualização pronta';el('update-message').textContent='Reinicie o Hookcut para usar a versão nova.';
+    el('update-title').textContent='Instalando atualização';el('update-message').textContent='O Hookcut vai reabrir automaticamente com a versão nova.';
     el('update-detail').textContent=`Versão ${state.currentVersion} instalada`;el('update-percent').textContent='100%';fill.style.width='100%';
-    action.textContent='Reiniciar Hookcut';action.disabled=false;action.dataset.mode='restart';el('update-later').hidden=true;updateDialogOpen();
+    action.textContent=updaterRestarting?'Reabrindo…':updaterRestartFailed?'Tentar reiniciar':'Reiniciar agora';action.disabled=updaterRestarting;action.dataset.mode='restart';el('update-later').hidden=true;updateDialogOpen(true);
+    if(!updaterRestartTimer&&!updaterRestarting&&!updaterRestartFailed)updaterRestartTimer=setTimeout(()=>restartHookcutAfterUpdate(),1200);
   }else if(status==='error'&&dialog.open){
     updaterBusy=false;
     el('update-title').textContent='Não foi possível atualizar';el('update-message').textContent=state.message||'Confira sua conexão e tente novamente.';
@@ -4985,26 +4995,44 @@ function renderUpdateState(state){
 async function pollUpdater(){
   if(updatePolling||!window.pywebview?.api?.update_state)return;
   updatePolling=true;
-  try{renderUpdateState(await window.pywebview.api.update_state());}catch(_error){}
+  try{renderUpdateState(await window.pywebview.api.update_state(document.visibilityState==='visible'&&!document.hidden));}catch(_error){}
   finally{updatePolling=false;}
+}
+async function flushProjectPersistence(){
+  for(const token of [...projectSaves.keys()])await persistProject(token);
+  await Promise.all([...writes.values()].map(task=>task.catch(()=>{})));
+}
+async function restartHookcutAfterUpdate(){
+  if(updaterRestarting)return;
+  updaterRestarting=true;
+  updaterRestartFailed=false;
+  if(updaterRestartTimer){clearTimeout(updaterRestartTimer);updaterRestartTimer=null;}
+  const action=el('update-action');action.disabled=true;action.textContent='Salvando e reiniciando…';
+  try{
+    await flushProjectPersistence();
+    await window.pywebview.api.restart_after_update();
+  }catch(error){
+    updaterRestarting=false;updaterRestartFailed=true;action.disabled=false;action.textContent='Tentar reiniciar';
+    el('update-message').textContent=error.message||'Não foi possível reiniciar o Hookcut.';
+  }
 }
 el('update-action').onclick=async()=>{
   const button=el('update-action'),mode=button.dataset.mode;
   button.disabled=true;
   try{
-    if(mode==='restart'){await window.pywebview.api.restart_after_update();return;}
+    if(mode==='restart'){await restartHookcutAfterUpdate();return;}
     updaterBusy=true;
     el('update-title').textContent='Preparando atualização…';el('update-message').textContent='';
     await window.pywebview.api.start_update();
     button.textContent='Atualizando…';button.disabled=true;el('update-later').hidden=true;
     el('update-title').textContent='Preparando atualização…';el('update-message').textContent='Conectando à release do Hookcut.';
     el('update-detail').textContent='Aguarde enquanto a atualização começa';el('update-percent').textContent='';
-    updateDialogOpen();
+    updateDialogOpen(true);
   }catch(error){updaterBusy=false;renderUpdateState({status:'error',message:error.message||'Não foi possível iniciar a atualização.'});button.disabled=false;}
 };
 el('update-later').onclick=()=>{updateDismissedFor=updateAvailableVersion;el('update-dialog').close();};
 el('update-dialog').addEventListener('cancel',event=>{
-  if(updaterBusy){event.preventDefault();return;}
+  if(updaterBusy||el('update-dialog').dataset.presentation==='required'){event.preventDefault();return;}
   updateDismissedFor=updateAvailableVersion;
 });
 window.addEventListener('pywebviewready',()=>pollUpdater());
