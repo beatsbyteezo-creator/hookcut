@@ -144,7 +144,7 @@ def record_preview_background(event: PreviewBackgroundEvent):
 
 @app.get("/api/session")
 def session():
-    return {"key": SESSION_KEY}
+    return {"key": SESSION_KEY, "version": app_updater.version}
 
 def register_video(token,path,data):
     videos[token] = (path,data["duration"])
@@ -892,6 +892,8 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
         tracking=tracked["points"]
         if layout in {"auto", "custom"}:
             layout, facecam = automatic_layout(tracked)
+            if cut.layout == "custom" and layout == "blur" and (tracked.get("faces") or cut.gameplay or cut.broll):
+                layout = "custom"
     if cut.facecam is not None:
         layout, facecam = "streamer", cut.facecam
     ass_file=None
@@ -900,8 +902,10 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
     if cut.caption and cut.caption.burn:
         cues=captions_for_cut(path,cut,plan["kept"] if plan else [(cut.start,cut.end)])
         ass_file=PROJECTS/("legenda-"+uuid4().hex+".ass")
-        style = cut.caption.model_dump()
-        style["seam"] = layout == "streamer"
+        style = {**cut.caption.model_dump(), "my_style": True, "color":"#F3FF0F",
+                 "highlight":"#F3FF0F","keyword_color":"#F3FF0F","font":"Montserrat",
+                 "uppercase":False,"bold":True,"emoji":False}
+        style["seam"] = layout in {"streamer", "custom"}
         if style["seam"] and cut.caption.y is None:
             style["position"] = cut.seam_ratio
         ass_content = ass_text(cues,style,width,height)
@@ -930,17 +934,21 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
         broll_inputs=[]
         index=gameplay_input+int(has_gameplay)
         remaining=plan["duration"]
-        for scene in cut.broll if layout in {"custom","streamer"} else []:
+        for scene in cut.broll if layout in {"custom","streamer","gameplay"} else []:
             if remaining <= 0:
                 break
-            asset=get_asset(scene.id,"broll")
+            if scene.id == cut.gameplay:
+                facts = load_video(scene.id)
+                asset = {**facts, "path": videos[scene.id][0]}
+            else:
+                asset=get_asset(scene.id,"broll")
             length=min(scene.length,remaining)
             remaining-=length
             if asset.get("still"):
                 source.extend(["-loop","1","-framerate",fps])
             source.extend(["-i",str(asset["path"])])
             source_scene=min(asset.get("scenes",[]),key=lambda item:abs(item["start"]-scene.offset),default=None)
-            available=(max(0.08,source_scene["end"]-scene.offset) if source_scene and not asset.get("still") else length)
+            available=(max(0.08,source_scene["end"]-scene.offset) if source_scene and not asset.get("still") else min(length,max(.08,asset.get("duration",length)-scene.offset)))
             broll_inputs.append((index,scene.offset,length,asset.get("still",False),asset.get("audio",False),available))
             index+=1
         if branded:
@@ -963,9 +971,7 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
                 maps[-1]="[levelfinal]"
             return maps
 
-        background_audio=cut.background_audio and (
-            any(scene[4] for scene in broll_inputs) if broll_inputs else
-            bool(has_gameplay and (video_facts.get(cut.gameplay) or load_video(cut.gameplay)).get("audio")))
+        background_audio=False
         filters=filter_graph(plan,edit,cut.start,frame,DISPLAY_SIZE,media["fps"],layout,tracking,
                              has_gameplay,subtitles,decorate,audio_input,gameplay_input,sharpen,facecam,(cut.seam_ratio,cut.seam_softness),broll_inputs,
                              background_audio,cut.background_volume/100)
@@ -1047,6 +1053,32 @@ def editing_plan(job, path, cut):
             raise ValueError("A transcrição deste vídeo não foi encontrada.")
         segments = json.loads(row[0])["segments"]
     return edit_plan(levels, segments, cut.start, cut.end, options)
+
+background_motion_cache = {}
+
+@app.get("/api/fundo/movimento/{token}")
+def background_motion(token: str):
+    if token not in videos:
+        load_video(token)
+    path, duration = videos[token]
+    if path not in background_motion_cache:
+        import numpy as np
+        step = max(1, math.ceil(duration / 1200))
+        args = [executable("ffmpeg"), "-v", "error", "-i", str(path), "-an",
+                "-vf", f"fps=1/{step},scale=96:54,format=gray", "-f", "rawvideo", "pipe:1"]
+        result = subprocess.run(args, capture_output=True, timeout=180,
+                                creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+        pixels = np.frombuffer(result.stdout, dtype=np.uint8)
+        frames = pixels[:pixels.size // 5184 * 5184].reshape(-1, 5184).astype(np.int16)
+        scores = []
+        for index in range(1,len(frames)):
+            frame = frames[index]
+            motion = float(np.abs(frame-frames[index-1]).mean())
+            visible = float((frame > 26).mean())
+            scores.append(round(min(motion,40) * visible if visible > .30 else 0,2))
+        background_motion_cache[path] = {"step":step,"scores":scores}
+    return background_motion_cache[path]
+
 
 def automatic_layout(track):
     camera = track.get("facecam")
@@ -1432,7 +1464,7 @@ def suggest_cuts(job, path, duration, request):
         request.count,set(request.exclude),energy_cache[path],title,
         scene_cache.get(path,[]) if automation["scenes"] else [],
         report_cut_picker(job,media[1].get("source_offset",0) if media else 0), ideal=studio.preferences().get("cut_ideal",40))
-    if request.use_ai and automation["ai"] and candidates and studio.preferences()["has_key"]:
+    if automation["ai"] and candidates and studio.preferences()["has_key"]:
         try:
             candidates=enhance_suggestions(candidates,segments)
         except (ValueError,RuntimeError):
@@ -1472,7 +1504,7 @@ def app_icon():
 @app.get("/api/miniatura/{token}")
 def thumbnail(token: str, time: float, portrait: bool=False, end: float | None=None,
               layout: str="center", gameplay: str | None=None, facecam: str | None=None,
-              seam_ratio: int=50, seam_softness: int=120):
+              seam_ratio: int=50, seam_softness: int=120, background_at: float=0):
     if token not in videos:
         raise HTTPException(404,"Vídeo indisponível.")
     path,duration=videos[token]
@@ -1497,7 +1529,7 @@ def thumbnail(token: str, time: float, portrait: bool=False, end: float | None=N
     for point in positions:
         source=["-ss",str(point),"-i",str(path)]
         if game:
-            source.extend(["-ss",str((point-time)%game[1]),"-i",str(game[0])])
+            source.extend(["-ss",str((background_at+point-time)%game[1]),"-i",str(game[0])])
         filters=["-vf",cover(width,height)+",blackframe=amount=0:threshold=32"]
         if layout in {"follow","split","blur","gameplay","streamer","custom"}:
             points=track.get("points", [])
@@ -1555,8 +1587,7 @@ def captions_for_cut(path, cut, kept):
         raise ValueError("Transcreva este vídeo antes de exportar legendas.")
     try:
         cues = caption_transcript(cut.caption.transcript)
-        if cut.layout == "custom" or (cut.layout == "auto" and cut.facecam is not None):
-            cues = group_seam_cues(cues)
+        cues = group_seam_cues(cues)
         cues = slice_cues(cues, kept)
     except HTTPException as error:
         raise ValueError(error.detail) from error
@@ -2196,7 +2227,7 @@ def assemble_vod(job,address,request):
     origin=request.start or 0
     candidates=suggest(source_transcript["segments"],duration,request.minimum,request.maximum,
                        request.count,set(),energy,request.title,[],report_cut_picker(job,origin),ideal=studio.preferences().get("cut_ideal",40))
-    if request.use_ai and candidates and studio.preferences()["has_key"] and studio.preferences()["automation"]["ai"]:
+    if candidates and studio.preferences()["has_key"] and studio.preferences()["automation"]["ai"]:
         try:
             candidates=enhance_suggestions(candidates,source_transcript["segments"])
         except (RuntimeError,ValueError):

@@ -640,11 +640,12 @@ def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, ga
             f"[second]{cover(width,bottom,position_expr(points,5),position_expr(points,6),'.44')}[bottom]",
         ])
     elif gameplay:
+        lower_input = ("[brollv]" if gameplay_input == "brollv" else
+                       f"[{gameplay_input}:v]trim=duration={clip_duration:.6f},setpts=PTS-STARTPTS,fps={rate},")
         graph.extend([
             f"[{label}]fps={rate},setpts=PTS-STARTPTS,{cover(width,top)},"
             f"setsar=1,format=yuv420p,settb=AVTB[top]",
-            f"[{gameplay_input}:v]trim=duration={clip_duration:.6f},setpts=PTS-STARTPTS,fps={rate},"
-            f"{cover(width,bottom)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[bottom]",
+            f"{lower_input}{cover(width,bottom)},setsar=1,format=yuv420p,settb=AVTB,setpts=PTS-STARTPTS[bottom]",
         ])
     else:
         graph.extend([

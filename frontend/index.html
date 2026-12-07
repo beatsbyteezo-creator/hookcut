@@ -540,11 +540,12 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
 .caption-handle{display:none;position:absolute;width:12px;height:12px;background:#c6f432;border:1px solid #142514;border-radius:50%;z-index:3}.caption-adjusting .caption-handle{display:block}.caption-handle[data-edge=tl]{left:-7px;top:-7px;cursor:nwse-resize}.caption-handle[data-edge=tr]{right:-7px;top:-7px;cursor:nesw-resize}.caption-handle[data-edge=bl]{left:-7px;bottom:-7px;cursor:nesw-resize}.caption-handle[data-edge=br]{right:-7px;bottom:-7px;cursor:nwse-resize}.caption-handle[data-edge=l]{left:-7px;top:calc(50% - 6px);cursor:ew-resize}.caption-handle[data-edge=r]{right:-7px;top:calc(50% - 6px);cursor:ew-resize}
 #frame.caption-guide-x::before,#frame.caption-guide-y::after{content:"";position:absolute;z-index:4;background:#c6f432a0;pointer-events:none}#frame.caption-guide-x::before{left:50%;top:0;bottom:0;width:1px}#frame.caption-guide-y::after{top:var(--caption-seam,50%);left:0;right:0;height:1px}
 .caption-geometry{display:grid;gap:8px}.caption-geometry .row>*{min-width:0}.caption-geometry button{font-size:.72rem}
+.cut-interval{white-space:nowrap;font-size:clamp(.54rem,1vw,.68rem);padding:4px}.clip-mini-time{white-space:nowrap}.clip-mini-controls{min-width:0}.clip-mini-seek{min-width:0}.timeline-bottom{display:flex;align-items:center;gap:8px;justify-content:flex-start}.timeline-bottom p,.timeline-bottom button{font-size:.75rem;text-align:left;margin:0;font-weight:400}.timeline-bottom #undo-silence{min-height:24px;padding:2px 5px}#grip-start{margin-left:10px}#manual-background-plan{padding:8px 0}#caption-safe-warning{color:#ffc394}
 </style>
 </head>
 <body>
 <header class="studio-top">
-  <img class="studio-logo" src="/hookcut-icon.png" alt=""><strong class="studio-wordmark">Hook<span>cut</span></strong>
+  <img class="studio-logo" src="/hookcut-icon.png" alt=""><strong class="studio-wordmark">Hook<span>cut</span></strong><small id="app-version"></small>
   <span id="top-project" class="top-project" hidden></span><span id="source-resolution" class="media-spec" hidden></span>
   <nav class="studio-top-actions" aria-label="Projeto">
     <button id="save-project-now" type="button" class="ghost top-new" hidden>Salvar projeto</button>
@@ -753,8 +754,11 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <button class="layout-choice" data-layout="gameplay" aria-pressed="false" disabled><span class="layout-glyph gameplay" aria-hidden="true"><i></i><i></i></span>Vídeo + gameplay</button>
           <button class="layout-choice" data-layout="blur" aria-pressed="false" disabled><span class="layout-glyph blur" aria-hidden="true"><i></i></span>Fundo desfocado</button>
         </div>
-        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><button id="mark-camera" type="button" class="ghost">Marcar câmera</button><dialog id="camera-picker"><p>Desenhe um retângulo sobre a câmera.</p><canvas id="camera-drawing"></canvas><form method="dialog"><button>Cancelar</button><button id="save-camera" value="save" disabled>Salvar câmera</button></form></dialog><button id="copy-layout-error" type="button" class="ghost" hidden>Copiar detalhes do erro</button><p id="facecam-status" class="facecam-status" role="status" hidden></p>
+        <div class="quality-warning" id="soft-source" hidden><span>O recorte desta fonte pode perder nitidez.</span><button id="suggest-blur" class="ghost">Usar fundo desfocado</button></div><p class="layout-note" id="layout-note" role="status">Escolha um layout depois de importar o vídeo.</p><button id="mark-camera" type="button" class="secondary">Marcar câmera</button><dialog id="camera-picker"><p>Desenhe um retângulo sobre a câmera.</p><canvas id="camera-drawing"></canvas><form method="dialog"><button>Cancelar</button><button id="save-camera" value="save" disabled>Salvar câmera</button></form></dialog><button id="copy-layout-error" type="button" class="ghost" hidden>Copiar detalhes do erro</button><p id="facecam-status" class="facecam-status" role="status" hidden></p>
         <progress id="tracking-progress" max="1" hidden aria-label="Análise de rostos"></progress>
+        <div id="manual-background-plan" hidden><output id="background-range"></output>
+        <div class="row"><label>Início do fundo (s)<input id="background-start" type="number" min="0" step=".1"></label>
+        <button type="button" id="background-next">Escolher outro trecho</button></div></div>
         <details id="broll-editor"><summary>B-roll do corte</summary>
           <label class="check-label"><input type="checkbox" id="broll-on" checked>Trocar de plano automaticamente (a cada 5–8 s)</label>
           <button id="broll-all">Aplicar a todos</button>
@@ -803,7 +807,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
         <details class="caption-settings" open>
           <summary>Ajustar estilo</summary>
           <div class="caption-values">
-            <div class="caption-geometry span-all">
+            <div class="caption-geometry span-all"><small id="caption-safe-warning" hidden>Parte da legenda pode ficar sob os controles do TikTok/Shorts.</small>
   <label>Tamanho <output id="caption-size-live"></output><input id="caption-size-slider" type="range" min="28" max="108"></label>
   <div class="row"><label>X (%)<input id="caption-x" type="number" min="5" max="95" step=".1"></label><label>Y (%)<input id="caption-y" type="number" min="5" max="95" step=".1"></label><label>Largura (%)<input id="caption-width" type="number" min="25" max="90" step="1"></label></div>
   <div class="row"><button id="caption-center" type="button">Centralizar na divisa</button><button id="caption-reset" type="button">Resetar</button><button id="caption-copy-all" type="button">Aplicar a todos os cortes</button></div>
@@ -1142,7 +1146,7 @@ function useVideo(data) {
 }
 video.onloadedmetadata = () => {
   ready = true;
-  el('seek').max = video.duration;
+  portSeekToScreen();
   el('frame').hidden = el('player').hidden = false;
   el('empty').hidden = true;
   updateControls();
@@ -1187,18 +1191,17 @@ function updatePlayerIcons() {
   const muted=video.muted || video.volume===0;
   el('mute').innerHTML=iconSource[muted?'volume-x':'volume-2'];
   el('mute').setAttribute('aria-label',muted?'Ativar som':'Silenciar');
-  const start=studioScreen==='results'&&selectedClip?selectedClip.start:0;
-  const finish=studioScreen==='results'&&selectedClip?selectedClip.end:current?.duration||0;
-  el('player-time').textContent=formatTime(Math.max(0,video.currentTime-start))+' / '+formatTime(Math.max(0,finish-start));
+  const [start,finish]=previewBounds();
+  el('player-time').textContent=formatTime(Math.max(0,Math.min(finish-start,video.currentTime-start)))+' / '+formatTime(Math.max(0,finish-start));
 }
 el('volume').oninput = () => { previewVolume=Number(el('volume').value);video.volume=previewVolume;video.muted=previewVolume===0;localStorage.setItem('hookcut-preview-volume',String(previewVolume));updatePlayerIcons(); };
 el('mute').onclick=()=>{video.muted=!video.muted;if(!video.muted&&video.volume===0){video.volume=previewVolume||1;el('volume').value=String(video.volume);}updatePlayerIcons();};
 el('player-fullscreen').onclick=()=>{const target=el('frame');if(!document.fullscreenElement)target.requestFullscreen?.();else document.exitFullscreen?.();};
-el('seek').oninput = () => { endPreview = undefined; video.currentTime = Number(el('seek').value); };
+el('seek').oninput = () => { const [start,end]=previewBounds(); endPreview=selectedClip?end:undefined; video.currentTime=start+Number(el('seek').value); };
 video.onplay = () => { updatePlayerIcons();updateClipMiniPlayers(); };
 video.onpause = () => { updatePlayerIcons();updateClipMiniPlayers(); };
 video.ontimeupdate = () => {
-  el('seek').value = video.currentTime;
+  el('seek').value = Math.max(0,video.currentTime-previewBounds()[0]);
   updateTimelinePlayback();
   highlightPhrase();
   updatePlayerIcons();
@@ -1595,6 +1598,7 @@ function syncEditedClip(event) {
   selectedClip.start = from;
   selectedClip.end = to;
   selectedClip.duration = to - from;
+  portSeekToScreen();refreshBackgroundRange();
   renderClips();
 }
 el('start').addEventListener('change', syncEditedClip);
@@ -1605,6 +1609,7 @@ function chooseClip(clip, panel, play = false) {
   if (busy) return;
   if(selectedClip!==clip)manualFacecam=loadCamera();
   selectedClip = clip;
+  portSeekToScreen();refreshBackgroundRange();
   captionUndo.length=0;
   captionPreview.classList.remove('caption-adjusting');
   applyCaptionStyle();
@@ -1651,15 +1656,18 @@ function clipCard(clip) {
   const query=new URLSearchParams({time:clip.start,end:clip.end,portrait:true,layout:activeLayout});
   const camera=cameraLayout(activeLayout)&&cameraRegionForLayout();
   if(camera) query.set('facecam',camera.join(','));
-  else if(cameraLayout(activeLayout))query.set('layout','blur');
-  if(gameplaySource) query.set('gameplay',gameplaySource.id);
+  else if(cameraLayout(activeLayout)&&!(activeLayout==='custom'&&(faceTrack?.faces||gameplaySource)))query.set('layout','blur');
+  if(gameplaySource){
+    query.set('gameplay',gameplaySource.id);
+    query.set('background_at',manualBackgroundRows(clip)[0]?.offset||0);
+  }
   query.set('seam_ratio',numeric('seam-ratio'));query.set('seam_softness',numeric('seam-soft'));
   if(clip===selectedClip&&faceTrack)query.set('tracking',String(layoutRevision));
   image.src='/api/miniatura/'+current.id+'?'+query;image.onerror=()=>{image.dataset.failed='true';image.hidden=true;};
   const overlay=element('div','cut-overlay');
   const mark=action('',()=>toggleCutSelection(clip));mark.className='cut-select-mark icon-button';mark.innerHTML=selectedCutIds.has(clip.id)?iconSource.check:'';
   mark.setAttribute('aria-label',selectedCutIds.has(clip.id)?'Desmarcar corte':'Selecionar corte');mark.setAttribute('aria-pressed',String(selectedCutIds.has(clip.id)));
-  const interval=element('span','cut-interval',formatTime(clip.start)+' – '+formatTime(clip.end));
+  const interval=element('span','cut-interval',formatTime(clip.start)+' – '+formatTime(clip.end)+' · '+(clip.end-clip.start).toLocaleString('pt-BR',{maximumFractionDigits:1})+' s');
   const score=element('span','cut-grade',(Number(clip.score||0)/10).toFixed(1));
   score.dataset.level=clip.score>=78?'high':clip.score>=60?'medium':'low';
   score.title='Nota viral '+clip.score+'/100. '+(clip.reasons||[]).join(' · ');score.setAttribute('aria-label',score.title);score.tabIndex=0;
@@ -1682,7 +1690,7 @@ function clipCard(clip) {
     durationLabel.textContent+=' · Fora de 15–70 s';
     durationLabel.style.color='#ffc394';
   }
-  heading.append(durationLabel);
+  if(seconds<15||seconds>70.000001)heading.append(durationLabel);
   const description=element('p','cut-description',clip.summary||clip.transcript_excerpt||clip.reasons?.[0]||'Trecho selecionado do vídeo.');
   const reasons=element('small','cut-reasons-line',(clip.reasons||[]).slice(0,2).join(' · '));reasons.title=(clip.reasons||[]).join(' · ');
   const actions=element('div','card-actions');
@@ -2209,9 +2217,12 @@ function refreshLayoutSamples(){
     const query=new URLSearchParams({time,end:selectedClip.end,portrait:true,layout,
       seam_ratio:numeric('seam-ratio'),seam_softness:numeric('seam-soft')});
     const region=cameraLayout(layout)&&cameraRegionForLayout();
-    if(cameraLayout(layout)&&!region)query.set('layout','blur');
+    if(cameraLayout(layout)&&!region&&!(layout==='custom'&&(faceTrack?.faces||gameplaySource)))query.set('layout','blur');
     if(region)query.set('facecam',region.join(','));
-    if(gameplaySource)query.set('gameplay',gameplaySource.id);
+    if(gameplaySource){
+      query.set('gameplay',gameplaySource.id);
+      query.set('background_at',manualBackgroundRows(selectedClip)[0]?.offset||0);
+    }
     let image=button.querySelector('img');
     if(!image){
       image=document.createElement('img');
@@ -2244,6 +2255,7 @@ function clearGameplay() {
   gameplayVideo.removeAttribute('src');
   gameplayVideo.load();
   gameplaySource = undefined;
+  el('manual-background-plan').hidden=true;
 }
 function resetLayout() {
   layoutRevision++;
@@ -2307,8 +2319,8 @@ function scheduleTracking() {
             const found=!!manualFacecam;
             el('facecam-status').hidden=false;
             el('facecam-status').dataset.found=String(found);
-            el('facecam-status').textContent=found?'Câmera detectada. Use Marcar câmera para ajustar.':'Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';
-            const description=found?'Câmera em cima e gameplay embaixo.':'Sem webcam estável nos cantos.';
+            el('facecam-status').textContent=found?'Câmera detectada. Use Marcar câmera para ajustar.':activeLayout==='custom'&&(faceTrack.faces||gameplaySource)?'Meu estilo sem webcam separada.':'Cam não encontrada · usando Fundo desfocado. Você pode marcar a câmera.';
+            const description=found?'Câmera em cima e gameplay embaixo.':faceTrack.faces&&activeLayout==='custom'?'Pessoa enquadrada na parte de cima.':'Sem webcam estável nos cantos.';
             const shortSide = Math.min(current.width, current.height);
             const soft = found ? shortSide * manualFacecam[2] < 960 : shortSide < 1440;
             layoutStatus(description + (soft ? ' A fonte pode ficar suave ao ampliar.' : ''));
@@ -2370,6 +2382,7 @@ el('gameplay-file').onchange = async () => {
     const data = new FormData();
     data.append('video',file);
     gameplaySource = await api('importar',data);
+    analyzeManualBackground(gameplaySource);
     scheduleProjectSave();
     gameplayVideo.loop = true;
     gameplayVideo.muted = true;
@@ -2575,7 +2588,8 @@ function drawLayout() {
   ctx.fillStyle = '#101a17';
   ctx.fillRect(0,0,w,h);
   const detectedFacecam=cameraRegionForLayout();
-  const layout=cameraLayout(activeLayout)?(detectedFacecam?'streamer':'blur'):activeLayout;
+  const layout=cameraLayout(activeLayout)?(detectedFacecam?'streamer':
+    activeLayout==='custom'&&(faceTrack?.faces||gameplaySource)?'custom':'blur'):activeLayout;
   const outline=el('facecam-outline');
   outline.hidden=!(activeLayout==='auto'&&detectedFacecam);
   if (layout === 'custom') {
@@ -2630,7 +2644,7 @@ function drawLayout() {
     previewCover(ctx,video,0,0,w,mid,at[2],at[3],.44);
     previewCover(ctx,video,0,mid,w,h-mid,at[4],at[5],.44);
   } else if (layout === 'gameplay') {
-    if (drawGameplayBackground(ctx,mid,w,h-mid)) {
+    if (drawBroll(ctx,mid,w,h-mid)||drawGameplayBackground(ctx,mid,w,h-mid)) {
     } else {
       ctx.filter = 'blur(12px) brightness(.77)';
       previewCover(ctx,video,0,mid,w,h-mid);
@@ -2784,7 +2798,7 @@ function defaultCaptionPlacement(){
 }
 function captionPlacement(clip=selectedClip){
   const p=clip?.captionPlacement||unsavedCaptionPlacement||defaultCaptionPlacement();
-  const onSeam=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
+  const onSeam=cameraLayout(activeLayout)&&!!(cameraRegionForLayout()||activeLayout==='custom'&&(faceTrack?.faces||gameplaySource));
   return {...p, y:p.y??(onSeam?numeric('seam-ratio'):captionStyle?.position??80), size:p.size??captionStyle?.size??62};
 }
 function saveCaptionPlacement(value,persist=true){
@@ -2810,6 +2824,7 @@ function syncCaptionGeometry(p){
   el('caption-x').value=p.x.toFixed(1);
   el('caption-y').value=p.y.toFixed(1);
   el('caption-width').value=Math.round(p.width);
+  el('caption-safe-warning').hidden=p.y<76&&p.x+p.width/2<92;
 }
 for(const [id,key] of [['caption-size-slider','size'],['caption-x','x'],['caption-y','y'],['caption-width','width']]){
   el(id).addEventListener('change',()=>{
@@ -2887,16 +2902,16 @@ document.addEventListener('keydown',event=>{
   event.preventDefault();saveCaptionPlacement(captionUndo.pop());
 });
 function captionOptions(clip=selectedClip) {
-  const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
+  const seamCaption=cameraLayout(activeLayout)&&!!(cameraRegionForLayout()||activeLayout==='custom'&&(faceTrack?.faces||gameplaySource));
   const p=captionPlacement(clip);
   const ratio=p.size/(captionStyle?.size||62);
   return transcript?.segments.length && captionStyle ? {
-    ...captionStyle, ...(activeLayout==='custom'?myStyleCaption:{}), x:p.x,y:p.y,box_width:p.width,size:p.size,outline:Math.min(12,Math.round((activeLayout==='custom'?8:captionStyle.outline)*ratio)), seam:seamCaption, position:seamCaption ? numeric('seam-ratio') : captionStyle.position, transcript: transcript.id, burn: el('burn-captions').checked, emoji: activeLayout!=='custom'&&el('caption-emoji').checked
+    ...captionStyle, ...myStyleCaption, x:p.x,y:p.y,box_width:p.width,size:p.size,outline:Math.min(12,Math.round(8*ratio)), seam:seamCaption, position:seamCaption ? numeric('seam-ratio') : captionStyle.position, transcript: transcript.id, burn: el('burn-captions').checked, emoji:false
   } : null;
 }
 function applyCaptionStyle() {
   if (!captionStyle) return;
-  const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
+  const seamCaption=cameraLayout(activeLayout)&&!!(cameraRegionForLayout()||activeLayout==='custom'&&(faceTrack?.faces||gameplaySource));
   const viewWidth = el('frame').clientWidth || 280;
   const scale = viewWidth / (el('format').value === '16:9' ? 1920 : 1080);
   const style = captionPreview.style;
@@ -2904,8 +2919,8 @@ function applyCaptionStyle() {
   syncCaptionGeometry(p);
   captionPreview.classList.add('caption-positioned');
   style.left=p.x+'%';style.width=p.width+'%';
-  const values={...captionStyle,...(activeLayout==='custom'?myStyleCaption:{}),...(seamCaption?{position:numeric('seam-ratio')}:{})};
-  captionPreview.classList.toggle('my-style',activeLayout==='custom');
+  const values={...captionStyle,...myStyleCaption,...(seamCaption?{position:numeric('seam-ratio')}:{})};
+  captionPreview.classList.add('my-style');
   captionPreview.classList.toggle('seam-caption', seamCaption);
   style.setProperty('--caption-font',values.font);
   style.setProperty('--caption-size',(p.size * scale) + 'px');
@@ -2992,8 +3007,8 @@ async function refreshCaptionCues() {
   const key = transcript?.id;
   if (!key) return;
   try {
-    const seamCaption=cameraLayout(activeLayout)&&!!cameraRegionForLayout();
-    const data = await api('legendas/' + key + (seamCaption||activeLayout==='custom' ? '?seam=true' : ''));
+    const seamCaption=cameraLayout(activeLayout)&&!!(cameraRegionForLayout()||activeLayout==='custom'&&(faceTrack?.faces||gameplaySource));
+    const data = await api('legendas/' + key + '?seam=true');
     if (revision !== captionRevision || transcript?.id !== key) return;
     captionCues = data.cues;
     currentCue = undefined;
@@ -3014,7 +3029,7 @@ function cueAt(time) {
 function renderCaption(fallback = '') {
   const time = video.currentTime;
   const cue = cueAt(time);
-  const emojis = activeLayout!=='custom'&&el('caption-emoji').checked;
+  const emojis = false;
   if (!cue) {
     if (currentCue || el('caption-text').textContent !== fallback) el('caption-text').textContent = fallback;
     currentCue = undefined;
@@ -3529,6 +3544,7 @@ async function openProject(token) {
     updateSelectedCutBar();
     if (data.gameplay) {
       gameplaySource=data.gameplay;
+      analyzeManualBackground(gameplaySource);
       gameplayVideo.loop=true;
       gameplayVideo.muted=true;
       gameplayVideo.playsInline=true;
@@ -3800,11 +3816,15 @@ function setScreen(next) {
   portSeekToScreen();
   if (next==='editor') requestAnimationFrame(paintTimeline);
 }
+function previewBounds(){
+  return selectedClip?[selectedClip.start,selectedClip.end]:[0,current?.duration||video.duration||0];
+}
 function portSeekToScreen() {
-  const focused=studioScreen==='results' && selectedClip;
-  el('seek').min=focused?selectedClip.start:0;
-  el('seek').max=focused?selectedClip.end:(video.duration || current?.duration || 1);
-  el('seek').value=video.currentTime;
+  const [start,end]=previewBounds();
+  el('seek').min=0;
+  el('seek').max=end-start;
+  el('seek').value=Math.max(0,video.currentTime-start);
+  updatePlayerIcons();
 }
 function editClip(clip) {
   if (!current || busy) return;
@@ -4393,7 +4413,7 @@ el('queue-generated').onclick=()=>{
 };
 video.addEventListener('loadedmetadata',portSeekToScreen);
 video.addEventListener('play',()=>{
-  if (studioScreen==='results' && selectedClip) {
+  if (selectedClip && ['results','editor'].includes(studioScreen)) {
     if (video.currentTime < selectedClip.start || video.currentTime >= selectedClip.end) video.currentTime=selectedClip.start;
     endPreview=selectedClip.end;
   }
@@ -4840,6 +4860,7 @@ el('preview-music').onclick=async()=>{
 let brollAssets=readMusicData('hookcut-broll-library',[]);
 const brollVideo=el('broll-video');
 const brollImage=new Image();
+let lastBackgroundRow;
 let brollLoaded, brollLastSync=0, brollForceSync=false;
 let lastBrollPlan;
 const visualRanks=new WeakMap();
@@ -4855,7 +4876,72 @@ function brollMatches(text) {
     return rank(b)-rank(a);
   }).flatMap(asset=>asset.scenes.map(scene=>({...scene,id:asset.id})));
 }
+const manualMotion=new Map();
+function analyzeManualBackground(source){
+  refreshBackgroundRange();
+  if(manualMotion.has(source.id))return;
+  api('fundo/movimento/'+source.id).then(index=>{
+    manualMotion.set(source.id,index);
+    refreshBackgroundRange();drawLayout();
+  }).catch(error=>toast('Análise do fundo indisponível: '+error.message,true));
+}
+function chooseBackgroundRows(source,length,order,manual,index){
+  const duration=source.duration;
+  if(!(duration>.08&&length>0))return [];
+  const step=index?.step||2,scores=index?.scores||[];
+  const rows=[];
+  const requested=length<=duration?length:Math.min(8,duration*.65);
+  const last=Math.max(0,duration-requested);
+  const count=Math.min(700,Math.floor(last/Math.max(step,last/700))+1);
+  const stride=count>1?last/(count-1):0;
+  const candidates=Array.from({length:count},(_,i)=>{
+    const offset=i*stride;
+    const from=Math.floor(offset/step),to=Math.min(scores.length,Math.ceil((offset+requested)/step));
+    const score=scores.slice(from,to).reduce((sum,n)=>sum+n,0)/Math.max(1,to-from);
+    return {offset,score};
+  }).sort((a,b)=>b.score-a.score || a.offset-b.offset);
+  const choices=candidates.slice(0,Math.max(1,Math.ceil(candidates.length*.35)));
+  if (candidates.length > 1 && choices.length < 2) choices.push(candidates[1]);
+  let left=length;
+  for(let n=0;left>.0001&&n<60;n++){
+    const size=Math.min(left,requested);
+    const offset=Math.max(0,Math.min(duration-size,
+      n===0&&Number.isFinite(manual)?manual:choices[(order+n)%choices.length].offset));
+    rows.push({id:source.id,offset,length:size});
+    left-=size;
+  }
+  return rows;
+}
+function manualBackgroundRows(clip){
+  if(!gameplaySource || !clip)return [];
+  const order=Math.max(0,clips.indexOf(clip))+(clip.backgroundRotation||0);
+  const saved=clip.backgroundSource===gameplaySource.id?clip.backgroundStart:undefined;
+  return chooseBackgroundRows(gameplaySource,clip.end-clip.start,order,saved,manualMotion.get(gameplaySource.id));
+}
+function refreshBackgroundRange(){
+  const rows=manualBackgroundRows(selectedClip);
+  el('manual-background-plan').hidden=!rows.length;
+  if(!rows.length)return;
+  const first=rows[0];
+  el('background-range').textContent=formatTime(first.offset)+' – '+formatTime(first.offset+first.length)
+    +(rows.length>1?' · '+rows.length+' trechos':'');
+  el('background-start').value=first.offset.toFixed(1);
+  el('background-start').max=Math.max(0,gameplaySource.duration-first.length).toFixed(1);
+}
+el('background-start').onchange=()=>{
+  if(!selectedClip||!gameplaySource)return;
+  selectedClip.backgroundSource=gameplaySource.id;
+  selectedClip.backgroundStart=el('background-start').valueAsNumber;
+  refreshBackgroundRange();drawLayout();scheduleProjectSave();
+};
+el('background-next').onclick=()=>{
+  if(!selectedClip)return;
+  selectedClip.backgroundRotation=(selectedClip.backgroundRotation||0)+1;
+  selectedClip.backgroundStart=undefined;
+  refreshBackgroundRange();drawLayout();scheduleProjectSave();
+};
 function plannedBroll(clip) {
+  if(gameplaySource&&['custom','auto','gameplay'].includes(activeLayout))return manualBackgroundRows(clip);
   if (!['custom','auto'].includes(activeLayout) || !clip || clip.brollOn===false || !brollAssets.length) return [];
   if (clip.broll?.length) return clip.broll;
   const key=[clip.id,clip.start,clip.end,clip.title,brollAssets.length,transcript?.id,studioSettings.semantic_broll].join('|');
@@ -4935,7 +5021,7 @@ function drawBroll(ctx,y,w,h) {
     time-=entry.length;
   }
   if(!row){row=rows.at(-1);time+=row.length;}
-  const media=brollAssets.find(asset=>asset.id===row.id);
+  const media=gameplaySource?.id===row.id?gameplaySource:brollAssets.find(asset=>asset.id===row.id);
   if (!media) return false;
   if (brollLoaded!==media.id) {
     brollLoaded=media.id;
@@ -4965,6 +5051,7 @@ function drawBroll(ctx,y,w,h) {
   }
   if (!Number.isFinite(brollVideo.duration)||brollVideo.duration<=0||brollVideo.readyState<2)
     return paintBackground(ctx,brollVideo,y,w,h,'broll');
+  if(lastBackgroundRow!==row.offset){lastBackgroundRow=row.offset;brollForceSync=true;}
   const length=brollVideo.duration;
   const target=(row.offset+time)%length;
   const drift=((brollVideo.currentTime-target+length*1.5)%length)-length/2;
@@ -5408,6 +5495,7 @@ function updateDialogOpen(required){
   if(!dialog.open){if(required)dialog.showModal();else dialog.show();}
 }
 function renderUpdateState(state){
+  if(state?.currentVersion)el('app-version').textContent='v'+state.currentVersion;
   if(!state)return;
   const dialog=el('update-dialog'),action=el('update-action'),fill=el('update-fill');
   const status=state.status,percent=Math.max(0,Math.min(100,Number(state.percent)||0));

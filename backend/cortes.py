@@ -249,7 +249,7 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
 
             if len(words_by_phrase[first]) < 3 or META_OPEN.search(opening):
                 continue
-            score = 36 - min(12, abs(length - goal) * .31) - max(0, length - 55) * .65
+            score = 36 - (10 if begin < 2 else 0) - min(12, abs(length - goal) * .31) - max(0, length - 55) * .65
             reasons = []
             if not FILLER_START.search(opening):
                 score += 6
@@ -323,7 +323,10 @@ def suggest(segments, duration, minimum, maximum, count, excluded, energy=(), ti
             summary = max(details, key=lambda phrase: len(set(topic_words(phrase[2])) & set(informative)) * 2
                           + min(6,len(set(topic_words(phrase[2])))))
             theme=topic_label(theme_keys,labels,plain)
-            headline=" ".join(hook_title(theme,opener,summary[2],reasons).split()[:8])
+            headline=hook_title(theme,opener,summary[2],reasons)
+            if len(headline.split()) > 8:
+                subject=theme.split(" · ")[0].strip()
+                headline=f"O que está em jogo em {subject}?" if 0 < len(subject.split()) <= 2 else "O que muda com essa decisão?"
             if not reasons:
                 reasons.append("Fecha em fim de frase ou pausa")
             candidates.append({

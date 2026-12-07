@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Adiciona legendas ajustáveis na prévia, mantém o último quadro válido do fundo durante a reprodução e limita cada corte a 70 segundos.
+          Edita automaticamente o vídeo de fundo, padroniza a legenda amarela e corrige o tempo da prévia para mostrar apenas o corte.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
