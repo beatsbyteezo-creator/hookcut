@@ -169,11 +169,14 @@ def group_seam_cues(cues):
     return result
 
 
-def slice_cues(cues, kept):
+def slice_cues(cues, kept, timeline=None):
+    if timeline is None:
+        from edicao import time_map
+        timeline, _ = time_map(kept)
     result = []
-    offset = 0.
     cursor = 0
-    for left, right in kept:
+    for row in timeline:
+        left,right,offset = row["start"],row["end"],row["output"]
         while cursor < len(cues) and cues[cursor]["end"] <= left:
             cursor += 1
         index = cursor
@@ -189,7 +192,6 @@ def slice_cues(cues, kept):
             if words:
                 result.append(cue(words, source["segment"]))
             index += 1
-        offset += right-left
     return result
 
 

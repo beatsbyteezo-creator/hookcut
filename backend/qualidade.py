@@ -56,7 +56,7 @@ def gpu_failure(text):
 
 def inspect_streams(ffprobe,path):
     args = [ffprobe,"-v","error","-show_entries",
-            "stream=codec_type,width,height,avg_frame_rate,r_frame_rate:stream_side_data=rotation:format=duration,bit_rate",
+            "stream=codec_type,width,height,avg_frame_rate,r_frame_rate,start_time,duration,sample_rate:stream_side_data=rotation:format=duration,bit_rate,start_time",
             "-of","json",str(path)]
     result = subprocess.run(args,capture_output=True,text=True,timeout=30,creationflags=subprocess.CREATE_NO_WINDOW)
     if result.returncode:
@@ -73,7 +73,7 @@ def inspect_streams(ffprobe,path):
     if any(abs(item.get("rotation",0))%180==90 for item in video.get("side_data_list",[])):
         width,height=height,width
     rate=Fraction(30)
-    for key in ("avg_frame_rate","r_frame_rate"):
+    for key in ("r_frame_rate","avg_frame_rate"):
         try:
             candidate=Fraction(video.get(key) or "0")
         except (ValueError,ZeroDivisionError):
@@ -81,7 +81,11 @@ def inspect_streams(ffprobe,path):
         if 1<=candidate<=240:
             rate=candidate
             break
-    return {"duration":duration,"fps":float(rate),"fps_ratio":f"{rate.numerator}/{rate.denominator}",
+    stream_timing = {item["codec_type"]: {name: item.get(name) for name in
+                     ("start_time", "duration", "sample_rate", "avg_frame_rate", "r_frame_rate")}
+                     for item in streams if item.get("codec_type") in {"audio","video"}}
+    return {"stream_timing":stream_timing,"format_start":data.get("format",{}).get("start_time"),
+            "duration":duration,"fps":float(rate),"fps_ratio":f"{rate.numerator}/{rate.denominator}",
             "width":width,"height":height,"resolution":f"{width} × {height}",
             "bitrate":int(data.get("format",{}).get("bit_rate") or 0),
             "audio":any(stream.get("codec_type")=="audio" for stream in streams)}

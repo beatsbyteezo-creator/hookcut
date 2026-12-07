@@ -36,7 +36,7 @@ from qualidade import AUDIO_NORM, AUTOMATION, DISPLAY_SIZE, QUALITY_SPECS, encod
 from legendas import BASE_STYLE, FONTS, PRESETS, ass_text, caption_cues, group_seam_cues, slice_cues, srt_text
 from importacao import chat_bins, imported_chat_bins, downloader_error, platform_name, public_url, score_chat
 from midias import music_features, rank_visual
-from edicao import MAX_TRACK_SECONDS, arrange_layout, cover, edit_plan, filter_graph, follow_faces, scan_audio, waveform
+from edicao import MAX_TRACK_SECONDS, arrange_layout, cover, edit_plan, filter_graph, time_map, follow_faces, scan_audio, waveform
 from atualizacao import GitHubUpdater
 
 FROZEN_APP = bool(getattr(sys, "frozen", False))
@@ -164,7 +164,7 @@ def load_video(token):
     if saved is None:
         raise HTTPException(404,"O arquivo de vídeo deste projeto está indisponível.")
     path,data = saved
-    if "width" not in data:
+    if "width" not in data or "stream_timing" not in data:
         facts = inspect_streams(executable("ffprobe"),path)
         data.update(facts)
         studio.update_media(token,data)
@@ -870,8 +870,8 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
                     binary=None,upscale_dir=None):
     original_duration=cut.end-cut.start
     width,height=DISPLAY_SIZE
-    output_fps=60 if media["fps"] >= 59 else 30
-    fps=str(output_fps)
+    fps=media["fps_ratio"]
+    output_fps=float(Fraction(fps))
     frame=(f"scale={width}:{height}:force_original_aspect_ratio=increase:force_divisible_by=2:"
            f"reset_sar=1:flags=lanczos,crop={width}:{height}")
     name=filename or "hookcut_corte_"+uuid4().hex[:12]+".mp4"
@@ -880,8 +880,7 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
     log_path=folder/(name+".log")
     brand_assets=resolve_brand(cut.brand)
     branded=bool(brand_assets or (cut.brand and cut.brand.progress))
-    advanced=bool(binary) or branded or cut.layout!="center" or (cut.editing and cut.editing.active())
-    plan=editing_plan(job,path,cut) if advanced else None
+    plan=editing_plan(job,path,cut,fps)
     normalize=options.normalize if options.normalize is not None else bool(preferences.get("normalize",True))
     sharpen=",unsharp=5:5:0.35:5:5:0.0" if options.sharpen else ""
     tracking=[]
@@ -900,7 +899,7 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
     ass_content=None
     subtitles=""
     if cut.caption and cut.caption.burn:
-        cues=captions_for_cut(path,cut,plan["kept"] if plan else [(cut.start,cut.end)])
+        cues=captions_for_cut(path,cut,plan["kept"],plan["map"])
         ass_file=PROJECTS/("legenda-"+uuid4().hex+".ass")
         style = {**cut.caption.model_dump(), "my_style": True, "color":"#F3FF0F",
                  "highlight":"#F3FF0F","keyword_color":"#F3FF0F","font":"Montserrat",
@@ -911,71 +910,68 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
         ass_content = ass_text(cues,style,width,height)
         subtitles=f",ass=filename=projetos/{ass_file.name}:fontsdir=frontend/fonts"
     ffmpeg=executable("ffmpeg")
-    source=["-ss",str(cut.start),"-i",str(path),"-t",str(original_duration)]
-    filters=["-map","0:v:0","-map","0:a:0?","-vf",frame+sharpen+subtitles]
-    duration=original_duration
-    if plan is None and normalize and media["audio"]:
-        filters.extend(["-af",AUDIO_NORM])
-    if plan is not None:
-        edit=(cut.editing or EditingOptions()).model_copy(update={"normalize":False})
-        source=["-ss",str(cut.start),"-t",str(original_duration),"-i",str(path)]
-        audio_input=0
-        if binary:
-            job.update(phase="upscale",progress=0)
-            frames=upscale_frames(ffmpeg,binary,upscale_dir,path,cut.start,original_duration,fps,job)
-            source=["-framerate",fps,"-i",str(frames),"-ss",str(cut.start),"-t",str(original_duration),"-i",str(path)]
-            audio_input=1
-        has_gameplay=layout in {"gameplay","custom","streamer"} and cut.gameplay is not None
-        gameplay_input=audio_input+1
-        if has_gameplay:
-            # Limit the looped demuxer to the exact edited duration. The filter graph
-            # also trims/restarts timestamps before CFR normalization and composition.
-            source.extend(["-stream_loop","-1","-t",f"{plan['duration']:.6f}","-i",str(videos[cut.gameplay][0])])
-        broll_inputs=[]
-        index=gameplay_input+int(has_gameplay)
-        remaining=plan["duration"]
-        for scene in cut.broll if layout in {"custom","streamer","gameplay"} else []:
-            if remaining <= 0:
-                break
-            if scene.id == cut.gameplay:
-                facts = load_video(scene.id)
-                asset = {**facts, "path": videos[scene.id][0]}
-            else:
-                asset=get_asset(scene.id,"broll")
-            length=min(scene.length,remaining)
-            remaining-=length
-            if asset.get("still"):
-                source.extend(["-loop","1","-framerate",fps])
-            source.extend(["-i",str(asset["path"])])
-            source_scene=min(asset.get("scenes",[]),key=lambda item:abs(item["start"]-scene.offset),default=None)
-            available=(max(0.08,source_scene["end"]-scene.offset) if source_scene and not asset.get("still") else min(length,max(.08,asset.get("duration",length)-scene.offset)))
-            broll_inputs.append((index,scene.offset,length,asset.get("still",False),asset.get("audio",False),available))
+    edit=(cut.editing or EditingOptions()).model_copy(update={"normalize":False})
+    source=["-i",str(path)]
+    audio_input=0
+    if binary:
+        job.update(phase="upscale",progress=0)
+        frames=upscale_frames(ffmpeg,binary,upscale_dir,path,cut.start,original_duration,fps,job)
+        source=["-framerate",fps,"-i",str(frames),"-i",str(path)]
+        audio_input=1
+    has_gameplay=layout in {"gameplay","custom","streamer"} and cut.gameplay is not None
+    gameplay_input=audio_input+1
+    if has_gameplay:
+        # Limit the looped demuxer to the exact edited duration. The filter graph
+        # also trims/restarts timestamps before CFR normalization and composition.
+        source.extend(["-stream_loop","-1","-t",f"{plan['duration']:.6f}","-i",str(videos[cut.gameplay][0])])
+    broll_inputs=[]
+    index=gameplay_input+int(has_gameplay)
+    remaining=plan["duration"]
+    for scene in cut.broll if layout in {"custom","streamer","gameplay"} else []:
+        if remaining <= 0:
+            break
+        if scene.id == cut.gameplay:
+            facts = load_video(scene.id)
+            asset = {**facts, "path": videos[scene.id][0]}
+        else:
+            asset=get_asset(scene.id,"broll")
+        length=min(scene.length,remaining)
+        remaining-=length
+        if asset.get("still"):
+            source.extend(["-loop","1","-framerate",fps])
+        source.extend(["-i",str(asset["path"])])
+        source_scene=min(asset.get("scenes",[]),key=lambda item:abs(item["start"]-scene.offset),default=None)
+        available=(max(0.08,source_scene["end"]-scene.offset) if source_scene and not asset.get("still") else min(length,max(.08,asset.get("duration",length)-scene.offset)))
+        broll_inputs.append((index,scene.offset,length,asset.get("still",False),asset.get("audio",False),available))
+        index+=1
+    if branded:
+        for label,asset in brand_assets.items():
+            asset["input"]=index
             index+=1
-        if branded:
-            for label,asset in brand_assets.items():
-                asset["input"]=index
-                index+=1
-                if label=="music":
-                    if cut.brand.music_loop:
-                        source.extend(["-stream_loop","-1"])
-                    start_music = min(cut.brand.music_start, max(0,asset["duration"]-.1))
-                    if start_music:
-                        source.extend(["-ss",str(start_music)])
-                source.extend(["-i",str(asset["path"])])
+            if label=="music":
+                if cut.brand.music_loop:
+                    source.extend(["-stream_loop","-1"])
+                start_music = min(cut.brand.music_start, max(0,asset["duration"]-.1))
+                if start_music:
+                    source.extend(["-ss",str(start_music)])
+            source.extend(["-i",str(asset["path"])])
 
-        def decorate(graph,video,audio):
-            maps=(add_brand(graph,video,audio,DISPLAY_SIZE,media["fps"],plan["duration"],cut.brand,brand_assets)
-                  if branded else ["-map",f"[{video}]",*(["-map",f"[{audio}]"] if audio else [])])
-            if normalize and len(maps)>2:
-                graph.append(f"{maps[-1]}{AUDIO_NORM}[levelfinal]")
-                maps[-1]="[levelfinal]"
-            return maps
+    def decorate(graph,video,audio):
+        maps=(add_brand(graph,video,audio,DISPLAY_SIZE,fps,plan["duration"],cut.brand,brand_assets)
+              if branded else ["-map",f"[{video}]",*(["-map",f"[{audio}]"] if audio else [])])
+        if len(maps)>2:
+            effect = f"{AUDIO_NORM}," if normalize else "aresample=48000,"
+            length = plan["duration"] + sum(asset["duration"] for label,asset in brand_assets.items()
+                                           if label in {"intro","outro"})
+            graph.append(f"{maps[-1]}{effect}apad,atrim=duration={length:.9f},asetpts=PTS-STARTPTS[levelfinal]")
+            maps[-1]="[levelfinal]"
+        return maps
 
-        background_audio=False
-        filters=filter_graph(plan,edit,cut.start,frame,DISPLAY_SIZE,media["fps"],layout,tracking,
-                             has_gameplay,subtitles,decorate,audio_input,gameplay_input,sharpen,facecam,(cut.seam_ratio,cut.seam_softness),broll_inputs,
-                             background_audio,cut.background_volume/100)
-        duration=plan["duration"]+sum(asset["duration"] for label,asset in brand_assets.items() if label in {"intro","outro"})
+    background_audio=False
+    filters=filter_graph(plan,edit,plan["kept"][0][0] if binary else 0,frame,DISPLAY_SIZE,fps,layout,tracking,
+                         has_gameplay,subtitles,decorate,audio_input,gameplay_input,sharpen,facecam,(cut.seam_ratio,cut.seam_softness),broll_inputs,
+                         background_audio,cut.background_volume/100)
+    duration=plan["duration"]+sum(asset["duration"] for label,asset in brand_assets.items() if label in {"intro","outro"})
     graph_file=None
     try:
         if ass_file is not None:
@@ -986,8 +982,13 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
             filters[2:4]=["-/filter_complex",str(graph_file)]
         encoder,fallback=encode_video(job,ffmpeg,source,filters,temporary,log_path,duration,fps,quality,
                                        options.encoder or preferences.get("encoder","auto"))
+        timing = inspect_streams(executable("ffprobe"),temporary)
+        timing_gap = stream_duration_gap(timing)
+        error_logger.warning("Sincronia %s: origem=%s início_contêiner=%s taxa=%s removidos=%s mapa=%s saída=%s diferença_ms=%s",
+                             name, media.get("stream_timing"),media.get("format_start"),fps,plan["removed"],
+                             plan["map"],timing.get("stream_timing"),timing_gap)
         temporary.replace(final)
-        return {"name":name,"folder":str(folder),"encoder":encoder,"fallback":fallback,
+        return {"sync_gap_ms":timing_gap,"fps_ratio":fps,"name":name,"folder":str(folder),"encoder":encoder,"fallback":fallback,
                 "fps":output_fps,"upscaled":bool(binary)}
     finally:
         job.pop("process",None)
@@ -1039,20 +1040,27 @@ def start_waveform(token: str):
     path, duration = videos[token]
     return begin_job("waveform", build_waveform, path, duration)
 
-def editing_plan(job, path, cut):
+def editing_plan(job, path, cut, rate=None):
     _, duration = videos[cut.video]
     options = cut.editing or EditingOptions()
     levels = timeline_levels(job, path, duration)
     segments = []
-    if options.fillers:
-        if not options.transcript or options.transcript.split("-")[0] != video_hash(path):
-            raise ValueError("Transcreva este vídeo para remover vícios de fala.")
+    transcript_key = options.transcript or (cut.caption.transcript if cut.caption else None)
+    if (options.silence or options.fillers) and transcript_key and transcript_key.split("-")[0] == video_hash(path):
         with closing(transcript_db()) as database:
-            row = database.execute("SELECT payload FROM transcripts WHERE id = ?", (options.transcript,)).fetchone()
-        if row is None:
-            raise ValueError("A transcrição deste vídeo não foi encontrada.")
-        segments = json.loads(row[0])["segments"]
-    return edit_plan(levels, segments, cut.start, cut.end, options)
+            row = database.execute("SELECT payload FROM transcripts WHERE id = ?", (transcript_key,)).fetchone()
+        if row:
+            segments = json.loads(row[0])["segments"]
+    if options.fillers and not segments:
+        raise ValueError("Transcreva este vídeo para remover vícios de fala.")
+    plan = edit_plan(levels, segments, cut.start, cut.end, options)
+    if rate is None:
+        rate = (video_facts.get(cut.video) or {}).get("fps_ratio")
+    timeline, duration = time_map(plan["kept"],rate)
+    if not timeline:
+        raise ValueError("O corte ficou menor que um quadro.")
+    plan.update(map=timeline, duration=duration, kept=[(row["start"],row["end"]) for row in timeline])
+    return plan
 
 background_motion_cache = {}
 
@@ -1105,7 +1113,18 @@ def start_tracking(cut: CutRequest):
 @app.post("/api/plano-edicao")
 def start_editing_plan(cut: CutRequest):
     path, _ = cut_interval_source(cut)
-    return begin_job("editing", editing_plan, path, cut)
+    return begin_job("editing", preview_editing_plan, path, cut)
+
+def preview_editing_plan(job, path, cut):
+    plan = editing_plan(job,path,cut)
+    if cut.editing and cut.editing.transcript:
+        key = cut.editing.transcript
+        try:
+            cues=group_seam_cues(caption_transcript(key))
+            plan["captions"] = slice_cues(cues,plan["kept"],plan["map"])
+        except HTTPException:
+            pass
+    return plan
 
 @app.post("/api/exportar")
 def start_export(cut: CutRequest):
@@ -1119,6 +1138,23 @@ def start_export(cut: CutRequest):
         return {**begin_job("export",render_cut,path,cut),
                 "notice":"O vídeo de fundo salvo no projeto não está disponível. A exportação usará o fundo desfocado."}
     return begin_job("export", render_cut, path, cut)
+
+def stream_duration_gap(timing):
+    streams = timing.get("stream_timing",{})
+    try:
+        return round(abs(float(streams["video"]["duration"])-float(streams["audio"]["duration"]))*1000,3)
+    except (ValueError, TypeError, KeyError):
+        return None
+
+def render_sync_test(job, path, cut):
+    end = min(cut.end,cut.start+12)
+    test = cut.model_copy(update={"end":end})
+    return render_cut(job,path,test,output_folder(),"hookcut_sincronia_"+uuid4().hex[:8]+".mp4")
+
+@app.post("/api/testar-sincronia")
+def start_sync_test(cut: CutRequest):
+    path,_ = cut_source(cut)
+    return begin_job("export",render_sync_test,path,cut)
 
 def render_background_test(job, path, cut):
     duration=min(5.,cut.end-cut.start)
@@ -1256,7 +1292,7 @@ def whisper_worker(path, language, device):
     send(phase="audio", device=device)
     decoded = subprocess.run(
         [executable("ffmpeg"), "-hide_banner", "-nostdin", "-loglevel", "error",
-         "-i", path, "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
+         "-i", path, "-map", "0:a:0", "-vn", "-af", "aresample=16000:async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-f", "f32le", "pipe:1"],
         capture_output=True, check=True, creationflags=subprocess.CREATE_NO_WINDOW,
     )
     audio = np.frombuffer(decoded.stdout, dtype="<f4")
@@ -1369,7 +1405,7 @@ def transcribe(job, path, language):
     # O mesmo arquivo pode ser importado de novo sem perder as correções da transcrição.
     job["phase"] = "checking"
     terms_id = hashlib.sha256(whisper_terms().encode()).hexdigest()[:12]
-    key = video_hash(path) + "-pt-large-v3-" + terms_id
+    key = video_hash(path) + "-pt-large-v3-clock2-" + terms_id
     with closing(transcript_db()) as database:
         cached = database.execute("SELECT payload FROM transcripts WHERE id = ?", (key,)).fetchone()
         if cached:
@@ -1582,13 +1618,13 @@ def preview_captions(key: str, seam: bool=False):
     cues = caption_transcript(key)
     return {"cues": group_seam_cues(cues) if seam else cues}
 
-def captions_for_cut(path, cut, kept):
+def captions_for_cut(path, cut, kept, timeline=None):
     if not cut.caption or cut.caption.transcript.split("-")[0] != video_hash(path):
         raise ValueError("Transcreva este vídeo antes de exportar legendas.")
     try:
         cues = caption_transcript(cut.caption.transcript)
         cues = group_seam_cues(cues)
-        cues = slice_cues(cues, kept)
+        cues = slice_cues(cues, kept, timeline)
     except HTTPException as error:
         raise ValueError(error.detail) from error
     if not cues:
@@ -1596,11 +1632,8 @@ def captions_for_cut(path, cut, kept):
     return cues
 
 def write_srt(job, path, cut):
-    if cut.editing and (cut.editing.silence or cut.editing.fillers):
-        kept = editing_plan(job, path, cut)["kept"]
-    else:
-        kept = [(cut.start,cut.end)]
-    cues = captions_for_cut(path, cut, kept)
+    plan = editing_plan(job,path,cut)
+    cues = captions_for_cut(path,cut,plan["kept"],plan["map"])
     folder = output_folder()
     offset = resolve_brand(cut.brand).get("intro", {}).get("duration", 0)
     if offset:

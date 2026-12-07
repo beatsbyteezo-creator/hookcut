@@ -785,7 +785,7 @@ button[aria-busy=true]::before{content:"";display:inline-block;width:12px;height
           <button id="clear-gameplay" hidden>Remover vídeo de fundo</button>
           <p class="help">O vídeo de baixo repete se terminar. O áudio vem do vídeo principal.</p>
         </div>
-        <button id="test-background" class="ghost" type="button" hidden>Testar vídeo de fundo · 5 s</button>
+        <button id="test-sync" type="button" class="ghost">Verificar sincronia</button><output id="test-sync-status" role="status"></output><button id="test-background" class="ghost" type="button" hidden>Testar vídeo de fundo · 5 s</button>
         <p id="test-background-status" class="help" role="status" hidden></p>
       </div>
       <div class="effect-settings"><div class="zoom-toggle"><label class="check-label"><input id="auto-zoom" type="checkbox" disabled>Zoom em picos de intensidade</label><span class="zoom-help" tabindex="0" title="Aproxima a imagem por um instante nos picos de energia do áudio." aria-label="Aproxima a imagem por um instante nos picos de energia do áudio.">ⓘ</span></div><label id="zoom-intensity-field" hidden>Intensidade <output id="zoom-intensity-value">13%</output><input id="zoom-intensity" type="range" min="1" max="30" value="13"></label></div>
@@ -1191,17 +1191,16 @@ function updatePlayerIcons() {
   const muted=video.muted || video.volume===0;
   el('mute').innerHTML=iconSource[muted?'volume-x':'volume-2'];
   el('mute').setAttribute('aria-label',muted?'Ativar som':'Silenciar');
-  const [start,finish]=previewBounds();
-  el('player-time').textContent=formatTime(Math.max(0,Math.min(finish-start,video.currentTime-start)))+' / '+formatTime(Math.max(0,finish-start));
+  el('player-time').textContent=formatTime(previewTime(video.currentTime))+' / '+formatTime(previewDuration());
 }
 el('volume').oninput = () => { previewVolume=Number(el('volume').value);video.volume=previewVolume;video.muted=previewVolume===0;localStorage.setItem('hookcut-preview-volume',String(previewVolume));updatePlayerIcons(); };
 el('mute').onclick=()=>{video.muted=!video.muted;if(!video.muted&&video.volume===0){video.volume=previewVolume||1;el('volume').value=String(video.volume);}updatePlayerIcons();};
 el('player-fullscreen').onclick=()=>{const target=el('frame');if(!document.fullscreenElement)target.requestFullscreen?.();else document.exitFullscreen?.();};
-el('seek').oninput = () => { const [start,end]=previewBounds(); endPreview=selectedClip?end:undefined; video.currentTime=start+Number(el('seek').value); };
+el('seek').oninput = () => { const [start,end]=previewBounds(); endPreview=selectedClip?end:undefined; video.currentTime=sourceTime(Number(el('seek').value)); };
 video.onplay = () => { updatePlayerIcons();updateClipMiniPlayers(); };
 video.onpause = () => { updatePlayerIcons();updateClipMiniPlayers(); };
 video.ontimeupdate = () => {
-  el('seek').value = Math.max(0,video.currentTime-previewBounds()[0]);
+  el('seek').value = previewTime(video.currentTime);
   updateTimelinePlayback();
   highlightPhrase();
   updatePlayerIcons();
@@ -2024,10 +2023,6 @@ function refreshEditingSoon() {
   const options = editOptions();
   showErrorCopy('editing');
   el('undo-silence').hidden=true;
-  if (!options.silence && !options.fillers && !options.zoom && !options.normalize && !options.denoise) {
-    el('timeline-edits').textContent = '';
-    return;
-  }
   const start = el('start').valueAsNumber;
   const end = el('end').valueAsNumber;
   if (!(start >= 0 && end > start && end <= current.duration)) {
@@ -2045,6 +2040,7 @@ function refreshEditingSoon() {
         if (revision !== editionRevision) return;
         if (state.state === 'done') {
           edition = state.result;
+          portSeekToScreen();
           const removed = edition.removed.length;
           const zooms = edition.zooms.length;
           const facts = [];
@@ -2087,11 +2083,14 @@ function updateTimelinePlayback() {
   const punch = !!edition?.zooms.some(span => time >= span.start && time < span.end);
   video.classList.toggle('punch', punch);
   el('layout-canvas').classList.toggle('punch', punch);
+  const map=edition?.map;
+  if(map?.length&&!video.paused&&!video.seeking&&time<previewBounds()[1]){
+    const segment=map.find(row=>time<row.end);
+    if(segment&&time<segment.start){video.currentTime=segment.start;return;}
+    if(!segment){video.pause();return;}
+  }
   if (captionCues.length) renderCaption();
   drawLayout();
-  if (endPreview === undefined || video.paused || video.seeking) return;
-  const removed = edition?.removed.find(span => time >= span.start && time < span.end-.005);
-  if (removed) video.currentTime = Math.min(endPreview,removed.end);
 }
 let playbackFrame;
 if (typeof video.requestVideoFrameCallback === 'function') {
@@ -2476,8 +2475,7 @@ function drawGameplayBackground(ctx,y,w,h){
 function synchronizeGameplay(force = false) {
   const length = gameplayVideo.duration;
   if (!Number.isFinite(length) || length <= 0) return;
-  const elapsed = edition?.kept?.reduce((total,[start,end]) => total + Math.max(0,Math.min(video.currentTime,end)-start),0)
-    ?? Math.max(0,video.currentTime-(el('start').valueAsNumber || 0));
+  const elapsed=previewTime(video.currentTime);
   // Use native looping rather than seeking at each loop boundary. During playback
   // the background runs freely and is only corrected when the drift is > 200 ms.
   const next = elapsed % length;
@@ -3011,24 +3009,26 @@ async function refreshCaptionCues() {
     const data = await api('legendas/' + key + '?seam=true');
     if (revision !== captionRevision || transcript?.id !== key) return;
     captionCues = data.cues;
+    refreshEditingSoon();
     currentCue = undefined;
     highlightPhrase();
     updateCaptionControls();
   } catch (error) { if (revision === captionRevision) speechStatus(error.message,true); }
 }
-function cueAt(time) {
-  let lo = 0, hi = captionCues.length;
+function cueAt(time, cues=captionCues) {
+  let lo = 0, hi = cues.length;
   while (lo < hi) {
     const mid = (lo+hi)>>1;
-    if (captionCues[mid].start <= time) lo = mid+1;
+    if (cues[mid].start <= time) lo = mid+1;
     else hi = mid;
   }
-  const cue = captionCues[lo-1];
+  const cue = cues[lo-1];
   return cue && time < cue.end ? cue : undefined;
 }
 function renderCaption(fallback = '') {
-  const time = video.currentTime;
-  const cue = cueAt(time);
+  const mapped=edition?.captions;
+  const time=mapped?previewTime(video.currentTime):video.currentTime;
+  const cue=cueAt(time,mapped??captionCues);
   const emojis = false;
   if (!cue) {
     if (currentCue || el('caption-text').textContent !== fallback) el('caption-text').textContent = fallback;
@@ -3816,13 +3816,50 @@ function setScreen(next) {
   portSeekToScreen();
   if (next==='editor') requestAnimationFrame(paintTimeline);
 }
+el('test-sync').onclick=async()=>{
+  if(!current||busy)return;
+  const status=el('test-sync-status');
+  try{
+    const options=cut();
+    busy='sync';updateControls();
+    status.textContent='Exportando até 12 segundos para medir…';
+    const job=await api('testar-sincronia',options);
+    const result=await waitForJob(job.id,'Verificando sincronia');
+    if(!result)return;
+    const gap=result.sync_gap_ms;
+    status.textContent=gap==null?'O trecho não tem duas trilhas mensuráveis.':
+      'Diferença de duração entre áudio e vídeo: '+gap.toLocaleString('pt-BR')+' ms ('+result.fps_ratio+' fps).';
+    toast(status.textContent,gap!=null&&gap>=40);
+  }catch(error){status.textContent=error.message;toast(error.message,true);}
+  finally{busy=undefined;updateControls();}
+};
 function previewBounds(){
   return selectedClip?[selectedClip.start,selectedClip.end]:[0,current?.duration||video.duration||0];
 }
-function portSeekToScreen() {
+function previewTime(source){
   const [start,end]=previewBounds();
+  const map=edition?.map;
+  if(!map?.length)return Math.max(0,Math.min(end-start,source-start));
+  for(const row of map){
+    if(source<row.end)return row.output+Math.max(0,source-row.start);
+  }
+  return edition.duration;
+}
+function sourceTime(output){
+  const map=edition?.map;
+  if(!map?.length)return previewBounds()[0]+output;
+  for(const row of map){
+    if(output<row.output+row.end-row.start)return row.start+Math.max(0,output-row.output);
+  }
+  return map.at(-1).end;
+}
+function previewDuration(){
+  const [start,end]=previewBounds();
+  return edition?.map?.length?edition.duration:Math.max(0,end-start);
+}
+function portSeekToScreen() {
   el('seek').min=0;
-  el('seek').max=end-start;
+  el('seek').max=previewDuration();
   el('seek').value=Math.max(0,video.currentTime-start);
   updatePlayerIcons();
 }
@@ -4848,8 +4885,16 @@ el('preview-music').onclick=async()=>{
       voiceAnalyser.getFloatTimeDomainData(voiceSamples);
       const level=Math.sqrt(voiceSamples.reduce((total,number)=>total+number*number,0)/voiceSamples.length);
       duck+=(music.duck && level>.025 ? .25-duck : 1-duck)*(level>.025 ? .35 : .075);
-      const fade=Math.min(music.fade,(clip.end-clip.start)/2);
-      const gain=fade ? Math.max(0,Math.min(1,(video.currentTime-clip.start)/fade,(clip.end-video.currentTime)/fade)) : 1;
+      const elapsed=previewTime(video.currentTime), total=previewDuration();
+      const target=music.start+elapsed, length=musicAudio.duration;
+      if(length>0&&(music.loop||target<length)){
+        const at=music.loop?target%length:target;
+        const drift=music.loop?((musicAudio.currentTime-at+length*1.5)%length)-length/2:musicAudio.currentTime-at;
+        if(!musicAudio.seeking&&Math.abs(drift)>.12)musicAudio.currentTime=at;
+      }
+      musicAudio.playbackRate=video.playbackRate;
+      const fade=Math.min(music.fade,total/2);
+      const gain=fade ? Math.max(0,Math.min(1,elapsed/fade,(total-elapsed)/fade)) : 1;
       musicAudio.volume=Math.min(1,10**(music.db/20)*duck*gain);
       requestAnimationFrame(mix);
     }
@@ -5025,8 +5070,7 @@ el('install-clip-model').onclick=async()=>{
 function drawBroll(ctx,y,w,h) {
   const rows=plannedBroll(selectedClip);
   if (!rows.length) return false;
-  let time=edition?.kept?.reduce((sum,[start,end])=>sum+Math.max(0,Math.min(video.currentTime,end)-start),0)
-    ?? Math.max(0,video.currentTime-selectedClip.start);
+  let time=previewTime(video.currentTime);
   let row;
   for (const entry of rows) {
     if (time < entry.length) { row=entry;break; }

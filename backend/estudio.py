@@ -155,7 +155,8 @@ def slug(text):
 def add_brand(graph, video, audio, size, fps, duration, brand, assets):
     """Monta a abertura, o corte e o encerramento em uma única codificação."""
     width, height = size
-    rate = round(max(1., min(240., fps)), 6)
+    from fractions import Fraction
+    rate = str(Fraction(fps))
     parts = [name for name in ("intro", "content", "outro") if name == "content" or name in assets]
     music = assets.get("music")
     needs_audio = bool(audio or music or any(assets[name]["audio"] for name in ("intro", "outro") if name in assets))

@@ -1,3 +1,4 @@
+from fractions import Fraction
 """Análise de áudio e montagem não destrutiva do corte."""
 
 from array import array
@@ -16,7 +17,7 @@ MAX_JOIN = 180
 
 def scan_audio(ffmpeg, path, job, duration):
     args = [ffmpeg, "-v", "error", "-nostdin", "-i", str(path), "-map", "0:a:0",
-            "-vn", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"]
+            "-vn", "-af", "aresample=4000:async=1:first_pts=0", "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"]
     levels = []
     try:
         with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -138,7 +139,21 @@ def zoom_ranges(levels, kept):
 def edit_plan(levels, segments, start, end, options):
     proposed = []
     if options.silence and levels:
-        proposed.extend(silence_ranges(levels, start, end, options.silence_db, options.silence_min))
+        protected = sorted((max(start, word["start"]-.05), min(end,word["end"]+.05))
+                           for segment in segments for word in segment.get("words", [])
+                           if word["end"]>start and word["start"]<end)
+        for left, right, reason in silence_ranges(levels, start, end, options.silence_db, options.silence_min):
+            cursor = left
+            for word_start, word_end in protected:
+                if word_end <= cursor:
+                    continue
+                if word_start >= right:
+                    break
+                if word_start-cursor >= .12:
+                    proposed.append((cursor,word_start,reason))
+                cursor=max(cursor,word_end)
+            if right-cursor >= .12:
+                proposed.append((cursor,right,reason))
     if options.fillers:
         proposed.extend(filler_ranges(segments, options.filler_gap))
     removed = merge_ranges(proposed, start, end)
@@ -162,6 +177,23 @@ def edit_plan(levels, segments, start, end, options):
     }
 
 
+def time_map(kept, rate=None):
+    """The edit decision list in source and output seconds, snapped once to CFR."""
+    ratio = Fraction(rate) if rate else None
+    timeline = []
+    cursor = Fraction(0)
+    for start, end in kept:
+        if ratio:
+            start = Fraction(round(Fraction(str(start))*ratio), 1)/ratio
+            end = Fraction(round(Fraction(str(end))*ratio), 1)/ratio
+        else:
+            start, end = Fraction(str(start)), Fraction(str(end))
+        if end > start:
+            timeline.append({"start": float(start), "end": float(end), "output": float(cursor)})
+            cursor += end-start
+    return timeline, float(cursor)
+
+
 def filter_graph(plan, options, start, frame, size, fps, layout="center", tracking=(), gameplay=False, subtitles="", decorate=None, audio_input=0, gameplay_input=1, sharpen="", facecam=None, seam=None, broll=(), background_audio=False, background_volume=.15):
     """Concatena intervalos preservados e aplica os efeitos ao relógio do resultado."""
     kept = plan["kept"]
@@ -169,31 +201,39 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
     if len(kept) > MAX_JOIN:
         raise ValueError("Há muitas remoções neste intervalo. Encurte o trecho ou aumente a tolerância de silêncio.")
     count = len(kept)
-    graph = []
+    rate = str(Fraction(fps))
+    rate_value = float(Fraction(rate))
+    graph = [f"[0:v]fps={rate}:start_time=0[clockv]"]
     background_audio_labels=[]
+    if has_audio:
+        graph.append(f"[{audio_input}:a]aresample=48000:async=1:first_pts=0,apad[clocka]")
     if count > 1:
-        graph.append(f"[0:v]split={count}" + "".join(f"[v{i}]" for i in range(count)))
+        graph.append(f"[clockv]split={count}" + "".join(f"[v{i}]" for i in range(count)))
         if has_audio:
-            graph.append(f"[{audio_input}:a]asplit={count}" + "".join(f"[a{i}]" for i in range(count)))
+            graph.append(f"[clocka]asplit={count}" + "".join(f"[a{i}]" for i in range(count)))
     for i, (left, right) in enumerate(kept):
-        v = f"v{i}" if count > 1 else "0:v"
-        trim = f"start={left-start:.6f}:end={right-start:.6f}"
-        graph.append(f"[{v}]trim={trim},setpts=PTS-STARTPTS[vc{i}]")
+        v = f"v{i}" if count > 1 else "clockv"
+        first = round((left-start)*rate_value)
+        last = round((right-start)*rate_value)
+        graph.append(f"[{v}]trim=start_frame={first}:end_frame={last},setpts=PTS-STARTPTS[vc{i}]")
         if has_audio:
-            a = f"a{i}" if count > 1 else f"{audio_input}:a"
-            graph.append(f"[{a}]atrim={trim},asetpts=PTS-STARTPTS[ac{i}]")
+            a = f"a{i}" if count > 1 else "clocka"
+            graph.append(f"[{a}]atrim=start={left:.9f}:end={right:.9f},asetpts=PTS-STARTPTS[ac{i}]")
     if count > 1:
-        joined = "".join(f"[vc{i}]" + (f"[ac{i}]" if has_audio else "") for i in range(count))
-        graph.append(f"{joined}concat=n={count}:v=1:a={int(has_audio)}[joinedv]" + ("[joineda]" if has_audio else ""))
+        graph.append("".join(f"[vc{i}]" for i in range(count))+f"concat=n={count}:v=1:a=0[joinedv]")
+        if has_audio:
+            graph.append("".join(f"[ac{i}]" for i in range(count))+f"concat=n={count}:v=0:a=1[joineda]")
         video_label, audio_label = "joinedv", "joineda"
     else:
         video_label, audio_label = "vc0", "ac0"
+    graph.append(f"[{video_label}]settb=AVTB,setpts=N/(({rate})*TB)[editclock]")
+    video_label = "editclock"
     source_audio_label=audio_label
 
     zoom = ""
     if plan["zooms"]:
         # O zoompan usa uma saída CFR para manter o mesmo número de quadros por segundo.
-        rate = round(max(1., min(240., fps)), 6)
+        rate = str(Fraction(fps))
         clock = 0.
         windows = []
         for left, right in kept:
@@ -201,19 +241,19 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
                 if left <= pulse["start"] < right:
                     lo = clock + pulse["start"] - left
                     hi = clock + min(pulse["end"], right) - left
-                    windows.append(f"between(on/{rate},{lo:.5f},{hi:.5f})")
+                    windows.append(f"between(on/({rate}),{lo:.5f},{hi:.5f})")
             clock += right - left
         width, height = size
         zoom = (f",fps={rate},zoompan=z='1+{plan.get('zoom_intensity',13)/100:.2f}*min(1,{' + '.join(windows)})'"
                 f":x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s={width}x{height}:fps={rate}")
     if broll:
         width, height = size
-        rate = round(max(1., min(240., fps)), 6)
+        rate = str(Fraction(fps))
         top = round(height*seam[0]/200)*2 - round(seam[1]*height/1920/4)*2
         lower = height-top
         elapsed = sum(entry[2] for entry in broll)
         tail = max(0,plan["duration"]-elapsed)
-        if tail > 1/fps:
+        if tail > 1/rate_value:
             last = broll[-1]
             broll = [*broll[:-1], (*last[:2], last[2] + tail, *last[3:])]
         overlap = min(.18,min(entry[2] for entry in broll)/2) if len(broll)>1 else 0
@@ -228,7 +268,7 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
                       f"d=1:s={width}x{lower}:fps={rate},") if still else ","
             source=f"{input_index}:v" if isinstance(input_index,int) else input_index
             blur="boxblur=14:2,eq=brightness=-.12," if source=="brollfallback" else "eq=brightness=-.02:contrast=1.03,"
-            loop_video=(f"loop=loop=-1:size={max(1,ceil(source_length*rate))}:start=0," if not still and source_length+1/rate<padded else "")
+            loop_video=(f"loop=loop=-1:size={max(1,ceil(source_length*rate_value))}:start=0," if not still and source_length+1/rate_value<padded else "")
             graph.append(f"[{source}]trim=start={offset:.6f}:duration={source_length:.6f},setpts=PTS-STARTPTS,"
                          f"{cover(width,lower)}{effect}{blur}fps={rate},{loop_video}"
                          f"trim=duration={padded:.6f},"
@@ -237,7 +277,7 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
                 audio_label=f"backgroundaudio{index}"
                 volume=max(0.,min(1.,float(background_volume)))
                 if has_scene_audio and isinstance(input_index,int):
-                    audio_loop=(f",aloop=loop=-1:size={max(1,ceil(source_length*48000))}:start=0" if source_length+1/rate<padded else "")
+                    audio_loop=(f",aloop=loop=-1:size={max(1,ceil(source_length*48000))}:start=0" if source_length+1/rate_value<padded else "")
                     graph.append(f"[{input_index}:a]atrim=start={offset:.6f}:duration={source_length:.6f},asetpts=PTS-STARTPTS,aresample=48000{audio_loop},"
                                  f"volume={volume:.4f},apad=pad_dur={padded:.6f},atrim=duration={padded:.6f},"
                                  f"asetpts=PTS-STARTPTS[{audio_label}]")
@@ -547,7 +587,7 @@ def gameplay_without_camera(camera):
 
 def arrange_layout(graph, label, layout, size, fps, kept, tracking, gameplay, gameplay_input, facecam=None, seam=None, duration=None):
     width,height = size
-    rate = round(max(1.,min(240.,fps)),6)
+    rate = str(Fraction(fps))
     clip_duration = max(0.,float(duration if duration is not None else sum(right-left for left,right in kept)))
     if layout == "follow":
         points = project_tracking(tracking, kept)

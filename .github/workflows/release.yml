@@ -44,7 +44,7 @@ jobs:
           } else {
             $version = '${{ github.ref_name }}'.TrimStart('v')
             $notes = @"
-          Edita automaticamente o vídeo de fundo, padroniza a legenda amarela e corrige o tempo da prévia para mostrar apenas o corte.
+          Sincroniza voz, imagem e legendas pela mesma linha do tempo de edição, preserva taxas fracionárias e adiciona o diagnóstico Verificar sincronia.
           A transcrição verifica cuBLAS e cuDNN antes de usar a GPU e usa CPU automaticamente se as bibliotecas estiverem ausentes.
           A exportação de vídeo continua podendo usar NVENC quando disponível.
           "@
