@@ -4900,8 +4900,20 @@ function chooseBackgroundRows(source,length,order,manual,index){
     const score=scores.slice(from,to).reduce((sum,n)=>sum+n,0)/Math.max(1,to-from);
     return {offset,score};
   }).sort((a,b)=>b.score-a.score || a.offset-b.offset);
-  const choices=candidates.slice(0,Math.max(1,Math.ceil(candidates.length*.35)));
-  if (candidates.length > 1 && choices.length < 2) choices.push(candidates[1]);
+  const choices=[];
+  const separation=Math.min(requested*.85,last*.5);
+  const bestScore=candidates[0].score;
+  for(const candidate of candidates){
+    if(choices.length>=12)break;
+    if(choices.length>1&&candidate.score<bestScore*.30)break;
+    if(choices.every(choice=>Math.abs(choice.offset-candidate.offset)>=Math.max(.1,separation))){
+      choices.push(candidate);
+    }
+  }
+  if(choices.length===1&&last>0){
+    const alternate=choices[0].offset<last/2?last:0;
+    choices.push({offset:alternate});
+  }
   let left=length;
   for(let n=0;left>.0001&&n<60;n++){
     const size=Math.min(left,requested);
