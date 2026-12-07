@@ -206,7 +206,7 @@ def filter_graph(plan, options, start, frame, size, fps, layout="center", tracki
     graph = [f"[0:v]fps={rate}:start_time=0[clockv]"]
     background_audio_labels=[]
     if has_audio:
-        graph.append(f"[{audio_input}:a]aresample=48000:async=1:first_pts=0,apad[clocka]")
+        graph.append(f"[{audio_input}:a]aresample=48000:async=1:first_pts=0,apad=whole_dur={kept[-1][1]:.9f}[clocka]")
     if count > 1:
         graph.append(f"[clockv]split={count}" + "".join(f"[v{i}]" for i in range(count)))
         if has_audio:

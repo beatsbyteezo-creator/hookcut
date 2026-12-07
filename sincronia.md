@@ -90,3 +90,7 @@ OK significa erro absoluto abaixo de 80 ms em todas as comparações da linha. A
 - O teste não mede a precisão do reconhecimento Whisper em fala real. Use Transcrever novamente em um projeto que já tinha uma transcrição com origem deslocada.
 - A conferência numérica inclui a função de tempo da prévia, mas não mede a latência de reprodução da placa de som, o tempo de busca do WebView, nem garante desempenho sob buffer.
 - Os testes mediram o caminho normal da exportação, sem intro, outro, ampliação por IA nem alteração de velocidade. O controle de velocidade atual é só para reprodução; não altera a duração exportada.
+
+## Teste adicional com efeitos
+
+Em uma primeira execução com música em loop, remoção de silêncio, redução de ruído, normalização e B-roll, a exportação não avançou. Limitei o preenchimento de áudio e a leitura em loop à duração do trecho. O reteste com todos os mesmos efeitos passou. O vídeo durou 3,636967 s, o áudio 3,636958 s, a saída foi 60000/1001 fps e o áudio foi 48 kHz. Diferença de duração: 0,009 ms. Neste teste extra medi as durações, sem repetir a medição por palavra contra o áudio misturado.

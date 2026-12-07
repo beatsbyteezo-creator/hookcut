@@ -187,7 +187,7 @@ def add_brand(graph, video, audio, size, fps, duration, brand, assets):
         fade = min(brand.music_fade, total/2)
         fades = (f",afade=t=in:d={fade:.6f},afade=t=out:st={total-fade:.6f}:d={fade:.6f}"
                  if brand.music_db is not None and fade else "")
-        graph.append(f"[{music['input']}:a]{normalize},volume={gain},apad,"
+        graph.append(f"[{music['input']}:a]{normalize},volume={gain},apad=whole_dur={total:.6f},"
                      f"atrim=duration={total:.6f},asetpts=PTS-STARTPTS{fades}[brandmusic]")
         if audio:
             if brand.music_db is not None and brand.music_duck:

@@ -950,7 +950,9 @@ def render_cut_once(job,path,cut,folder,filename,quality,options,preferences,med
             index+=1
             if label=="music":
                 if cut.brand.music_loop:
-                    source.extend(["-stream_loop","-1"])
+                    brand_duration = plan["duration"] + sum(item["duration"] for kind,item in brand_assets.items()
+                                                            if kind in {"intro","outro"})
+                    source.extend(["-stream_loop","-1","-t",f"{brand_duration+.1:.6f}"])
                 start_music = min(cut.brand.music_start, max(0,asset["duration"]-.1))
                 if start_music:
                     source.extend(["-ss",str(start_music)])
